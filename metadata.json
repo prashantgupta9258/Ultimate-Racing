@@ -1,0 +1,6 @@
+{
+  "name": "Ultimate Racing",
+  "description": "3D arcade-style closed-circuit car racing game built with Three.js, React, and TypeScript.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

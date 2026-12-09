@@ -1,0 +1,612 @@
+import { useState } from 'react';
+import {
+  Camera,
+  ChevronDown,
+  ChevronUp,
+  Gamepad2,
+  Home,
+  Pause,
+  RotateCcw,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import type { MinimapData, RaceTelemetry, VirtualInputState } from '../game/types';
+import { CONTROLLER_MODE_OPTIONS } from '../game/carCustomization';
+import { formatOrdinal, formatRaceTime } from '../utils/formatTime';
+import { TouchControllerOverlay } from './TouchControllerOverlay';
+
+interface RacingHUDProps {
+  telemetry: RaceTelemetry;
+  minimap: MinimapData | null;
+  showTouchControls: boolean;
+  onCycleCamera: () => void;
+  onResetCar: () => void;
+  onTogglePause: () => void;
+  onToggleMute: () => void;
+  onMainMenu: () => void;
+  onOpenControllerPicker: () => void;
+  onVirtualInput: (partial: Partial<VirtualInputState>) => void;
+  onClearVirtualInput: () => void;
+}
+
+export function RacingHUD({
+  telemetry,
+  minimap,
+  showTouchControls,
+  onCycleCamera,
+  onResetCar,
+  onTogglePause,
+  onToggleMute,
+  onMainMenu,
+  onOpenControllerPicker,
+  onVirtualInput,
+  onClearVirtualInput,
+}: RacingHUDProps) {
+  const [showControls, setShowControls] = useState(true);
+
+  const isGrandPrix = telemetry.raceMode === 'grand_prix';
+  const isTimeTrial = telemetry.raceMode === 'time_trial';
+  const isPractice = telemetry.raceMode === 'practice';
+  const activeControllerLabel =
+    CONTROLLER_MODE_OPTIONS.find((c) => c.id === telemetry.controllerMode)?.shortLabel ??
+    'Classic';
+  const renderTouchOverlay =
+    telemetry.phase === 'playing' &&
+    (showTouchControls || telemetry.controllerMode === 'external_gamepad');
+  const touchButtonsVisible =
+    renderTouchOverlay && telemetry.controllerMode !== 'external_gamepad';
+
+  // Speedometer & tachometer SVG arc math
+  const rpmClamped = Math.max(0, Math.min(1, telemetry.rpmNormalized));
+  const arcRadius = 56;
+  const arcCircumference = Math.PI * arcRadius;
+  const arcDashOffset = arcCircumference * (1 - rpmClamped);
+  const rpmStrokeColor =
+    rpmClamped > 0.86 ? '#ef4444' : rpmClamped > 0.65 ? '#f59e0b' : '#38bdf8';
+
+  // Minimap player coordinates
+  let playerMapX = 76;
+  let playerMapY = 76;
+  if (minimap) {
+    playerMapX = minimap.offsetX + (telemetry.carX - minimap.minX) * minimap.scale;
+    playerMapY = minimap.offsetY + (telemetry.carZ - minimap.minZ) * minimap.scale;
+  }
+  const minimapPolyline = minimap
+    ? minimap.points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
+    : '';
+  const markerRotationDeg = -(telemetry.carYaw * 180) / Math.PI + 180;
+
+  const isGoCountdown = telemetry.countdownStep === 0;
+  const litRedLights =
+    telemetry.countdownStep === 3
+      ? 1
+      : telemetry.countdownStep === 2
+        ? 2
+        : telemetry.countdownStep === 1
+          ? 3
+          : 0;
+
+  return (
+    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between safe-hud-inset">
+      {/* TOP PERIMETER BAR */}
+      <div className="flex items-start justify-between gap-2 sm:gap-4">
+        {/* Top-Left: Mode-Adapted Telemetry (Standing Place ONLY — Standings block removed) */}
+        <div className="flex flex-col items-start gap-2">
+          {isGrandPrix && (
+            <div className="bg-[#0b0e14]/86 border border-white/14 rounded-lg px-2.5 py-2 sm:px-4 sm:py-3 flex items-center gap-3 sm:gap-5">
+              {/* Standing Place Only */}
+              <div>
+                <div className="text-[10px] sm:text-[11px] font-medium text-slate-400">Pos</div>
+                <div className="font-display font-bold text-lg sm:text-2xl leading-none text-white flex items-baseline gap-0.5 mt-0.5">
+                  <span className="font-telemetry">{telemetry.position}</span>
+                  <span className="text-[10px] sm:text-xs text-amber-400">
+                    {formatOrdinal(telemetry.position)}
+                  </span>
+                  <span className="text-[10px] sm:text-xs font-telemetry text-slate-400 ml-0.5 sm:ml-1">
+                    /{telemetry.totalRacers}
+                  </span>
+                </div>
+              </div>
+
+              <div className="w-px h-7 sm:h-8 bg-white/12" aria-hidden="true" />
+
+              {/* Lap Counter */}
+              <div>
+                <div className="text-[10px] sm:text-[11px] font-medium text-slate-400">Lap</div>
+                <div className="font-telemetry font-bold text-lg sm:text-2xl leading-none text-white mt-0.5">
+                  {telemetry.currentLap}
+                  <span className="text-xs sm:text-sm text-slate-400 font-medium">
+                    /{telemetry.totalLaps}
+                  </span>
+                </div>
+              </div>
+
+              <div className="w-px h-7 sm:h-8 bg-white/12" aria-hidden="true" />
+
+              {/* Race Timer */}
+              <div className="min-w-[78px] sm:min-w-[104px]">
+                <div className="text-[10px] sm:text-[11px] font-medium text-slate-400">Time</div>
+                <div className="font-telemetry font-semibold text-base sm:text-xl leading-none text-white mt-1">
+                  {formatRaceTime(telemetry.raceTimeMs)}
+                </div>
+              </div>
+
+              {telemetry.bestLapTimeMs !== null && (
+                <>
+                  <div className="w-px h-8 bg-white/12 hidden md:block" aria-hidden="true" />
+                  <div className="hidden md:block min-w-[96px]">
+                    <div className="text-[11px] font-medium text-slate-400">Best Lap</div>
+                    <div className="font-telemetry font-semibold text-base leading-none text-amber-400 mt-1.5">
+                      {formatRaceTime(telemetry.bestLapTimeMs)}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {isTimeTrial && (
+            <div className="bg-[#0b0e14]/86 border border-white/14 rounded-lg px-2.5 py-2 sm:px-4 sm:py-3 flex items-center gap-3 sm:gap-5">
+              <div>
+                <div className="text-[9px] sm:text-[10px] font-semibold tracking-wider text-amber-400">
+                  TIME TRIAL
+                </div>
+                <div className="font-telemetry font-bold text-lg sm:text-2xl leading-none text-white mt-0.5">
+                  L{telemetry.currentLap}
+                  <span className="text-xs sm:text-sm text-slate-400 font-medium">
+                    /{telemetry.totalLaps}
+                  </span>
+                </div>
+              </div>
+
+              <div className="w-px h-7 sm:h-8 bg-white/12" aria-hidden="true" />
+
+              <div className="min-w-[78px] sm:min-w-[104px]">
+                <div className="text-[10px] sm:text-[11px] font-medium text-slate-400">Lap Time</div>
+                <div className="font-telemetry font-semibold text-base sm:text-xl leading-none text-white mt-1">
+                  {formatRaceTime(telemetry.currentLapTimeMs)}
+                </div>
+              </div>
+
+              <div className="w-px h-8 bg-white/12 hidden sm:block" aria-hidden="true" />
+
+              <div className="hidden sm:block min-w-[96px]">
+                <div className="text-[11px] font-medium text-slate-400">Total Time</div>
+                <div className="font-telemetry font-semibold text-base leading-none text-slate-200 mt-1.5">
+                  {formatRaceTime(telemetry.raceTimeMs)}
+                </div>
+              </div>
+
+              {(telemetry.bestLapTimeMs !== null || telemetry.personalBestLapMs !== null) && (
+                <>
+                  <div className="w-px h-8 bg-white/12 hidden lg:block" aria-hidden="true" />
+                  <div className="hidden lg:block min-w-[104px]">
+                    <div className="text-[11px] font-medium text-slate-400">
+                      {telemetry.bestLapTimeMs !== null ? 'Session Best' : 'Personal Best'}
+                    </div>
+                    <div className="font-telemetry font-semibold text-base leading-none text-amber-400 mt-1.5">
+                      {formatRaceTime(telemetry.bestLapTimeMs ?? telemetry.personalBestLapMs)}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {isPractice && (
+            <div className="bg-[#0b0e14]/86 border border-white/14 rounded-lg px-2.5 py-2 sm:px-4 sm:py-3 flex items-center gap-3 sm:gap-5">
+              <div>
+                <div className="text-[9px] sm:text-[10px] font-semibold tracking-wider text-sky-400">
+                  PRACTICE
+                </div>
+                <div className="font-telemetry font-bold text-lg sm:text-2xl leading-none text-white mt-0.5">
+                  Lap {telemetry.currentLap}
+                </div>
+              </div>
+
+              <div className="w-px h-7 sm:h-8 bg-white/12" aria-hidden="true" />
+
+              <div className="min-w-[78px] sm:min-w-[104px]">
+                <div className="text-[10px] sm:text-[11px] font-medium text-slate-400">Lap Timer</div>
+                <div className="font-telemetry font-semibold text-base sm:text-xl leading-none text-white mt-1">
+                  {formatRaceTime(telemetry.currentLapTimeMs)}
+                </div>
+              </div>
+
+              {telemetry.bestLapTimeMs !== null && (
+                <>
+                  <div className="w-px h-8 bg-white/12 hidden sm:block" aria-hidden="true" />
+                  <div className="hidden sm:block min-w-[96px]">
+                    <div className="text-[11px] font-medium text-slate-400">Best Lap</div>
+                    <div className="font-telemetry font-semibold text-base leading-none text-amber-400 mt-1.5">
+                      {formatRaceTime(telemetry.bestLapTimeMs)}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <div className="w-px h-8 bg-white/12 hidden md:block" aria-hidden="true" />
+              <div className="hidden md:block">
+                <div className="text-[11px] font-medium text-slate-400">Top Speed</div>
+                <div className="font-telemetry font-semibold text-base leading-none text-slate-200 mt-1.5">
+                  {telemetry.maxSpeedRecorded}{' '}
+                  <span className="text-[11px] text-slate-400">KM/H</span>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Top-Right: Action Controls + Circuit Minimap cleanly positioned on the top-right */}
+        <div className="flex flex-col items-end gap-2">
+          <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 bg-[#0b0e14]/86 border border-white/14 rounded-lg p-1 sm:p-1.5">
+            <button
+              type="button"
+              onClick={onCycleCamera}
+              title="Switch Camera (C)"
+              className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 text-xs font-medium text-slate-100 hover:bg-white/10 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Camera className="w-3.5 h-3.5 text-amber-400" />
+              <span className="hidden md:inline">{telemetry.cameraLabel}</span>
+              <span className="font-telemetry text-[10px] text-slate-400 hidden lg:inline">[C]</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenControllerPicker}
+              title="Choose Controller Mode (7 options)"
+              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-100 hover:bg-white/10 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Gamepad2 className="w-3.5 h-3.5 text-[#ef4444]" />
+              <span className="hidden sm:inline">{activeControllerLabel}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onResetCar}
+              title="Reset Car Position (R)"
+              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-slate-300" />
+              <span className="hidden md:inline">Reset</span>
+            </button>
+
+            {isPractice && (
+              <button
+                type="button"
+                onClick={onMainMenu}
+                title="Return to Main Menu"
+                className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Home className="w-3.5 h-3.5 text-slate-300" />
+                <span className="hidden md:inline">Menu</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onToggleMute}
+              aria-label={telemetry.isMuted ? 'Unmute sound' : 'Mute sound'}
+              title={telemetry.isMuted ? 'Unmute sound' : 'Mute sound'}
+              className="inline-flex items-center justify-center w-8 h-8 text-slate-200 hover:bg-white/10 rounded-md transition-colors cursor-pointer shrink-0"
+            >
+              {telemetry.isMuted ? (
+                <VolumeX className="w-4 h-4 text-slate-400" />
+              ) : (
+                <Volume2 className="w-4 h-4 text-amber-400" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onTogglePause}
+              aria-label="Pause session"
+              title="Pause (Esc)"
+              className="inline-flex items-center justify-center w-8 h-8 text-slate-200 hover:bg-white/10 rounded-md transition-colors cursor-pointer shrink-0"
+            >
+              <Pause className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Live Circuit Minimap — positioned on Top-Right side */}
+          {minimap && (
+            <div className="bg-[#0b0e14]/84 border border-white/14 rounded-lg p-1.5 sm:p-2">
+              <svg
+                viewBox="0 0 152 152"
+                className="w-[96px] h-[96px] sm:w-[136px] sm:h-[136px] block"
+                aria-label="Circuit minimap"
+              >
+                <polygon
+                  points={minimapPolyline}
+                  fill="none"
+                  stroke="rgba(148, 163, 184, 0.32)"
+                  strokeWidth="8.5"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+                <polygon
+                  points={minimapPolyline}
+                  fill="none"
+                  stroke="#e2e8f0"
+                  strokeWidth="3.2"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+                <circle
+                  cx={minimap.startPoint.x}
+                  cy={minimap.startPoint.y}
+                  r="4"
+                  fill="#facc15"
+                  stroke="#0b0e14"
+                  strokeWidth="1.5"
+                />
+
+                {telemetry.minimapRacers
+                  .filter((r) => !r.isPlayer)
+                  .map((r) => {
+                    const mx = minimap.offsetX + (r.x - minimap.minX) * minimap.scale;
+                    const my = minimap.offsetY + (r.z - minimap.minZ) * minimap.scale;
+                    return (
+                      <circle
+                        key={r.id}
+                        cx={mx.toFixed(1)}
+                        cy={my.toFixed(1)}
+                        r="2.4"
+                        fill={r.color}
+                        stroke="#0b0e14"
+                        strokeWidth="0.9"
+                      />
+                    );
+                  })}
+
+                <g
+                  transform={`translate(${playerMapX.toFixed(1)}, ${playerMapY.toFixed(1)}) rotate(${markerRotationDeg.toFixed(1)})`}
+                >
+                  <polygon
+                    points="0,-7.2 5.2,5.6 0,3.0 -5.2,5.6"
+                    fill="#ef4444"
+                    stroke="#ffffff"
+                    strokeWidth="1.3"
+                  />
+                </g>
+              </svg>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* CENTER-UPPER OVERLAYS: Race Start Countdown, Wrong Way, Lap & Overtake Cues */}
+      <div className="fixed inset-x-0 top-[14%] flex flex-col items-center gap-2 pointer-events-none px-4">
+        {telemetry.countdownText !== null && (
+          <div className="bg-[#0b0e14]/90 border border-white/18 rounded-xl px-7 py-4 sm:px-8 sm:py-5 flex flex-col items-center shadow-2xl">
+            <div className="flex items-center gap-3 mb-2.5" aria-hidden="true">
+              {[1, 2, 3].map((idx) => {
+                const isLitGreen = isGoCountdown;
+                const isLitRed = !isGoCountdown && idx <= litRedLights;
+                return (
+                  <span
+                    key={idx}
+                    className={`w-6 h-3 rounded-sm border ${
+                      isLitGreen
+                        ? 'bg-[#22c55e] border-emerald-300'
+                        : isLitRed
+                          ? 'bg-[#ef4444] border-red-300'
+                          : 'bg-slate-800 border-white/10'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+
+            <div
+              className={`font-display italic font-bold leading-none tracking-tight ${
+                isGoCountdown
+                  ? 'text-5xl sm:text-7xl text-[#22c55e]'
+                  : 'text-5xl sm:text-7xl text-white'
+              }`}
+            >
+              {telemetry.countdownText}
+            </div>
+            <div className="text-[11px] font-medium tracking-wider text-slate-400 mt-2">
+              {isGoCountdown
+                ? isTimeTrial
+                  ? 'CLOCK RUNNING · PUSH HARD'
+                  : 'GREEN FLAG · 30 CARS LIVE'
+                : isTimeTrial
+                  ? 'TIME TRIAL · READY ON LINE'
+                  : 'HOLD ON 30-CAR STARTING GRID'}
+            </div>
+          </div>
+        )}
+
+        {telemetry.countdownText === null && telemetry.wrongWay && (
+          <div className="bg-[#dc2626]/95 border border-red-300/40 px-4 py-2 rounded-lg font-display font-bold text-sm sm:text-base tracking-wider text-white text-center">
+            WRONG WAY — TURN AROUND OR TAP RESET
+          </div>
+        )}
+
+        {telemetry.countdownText === null && !telemetry.wrongWay && telemetry.onSlipSurface && (
+          <div className="bg-amber-600/95 border border-amber-300/60 px-4 py-1.5 rounded-lg font-display font-bold text-xs sm:text-sm tracking-wider text-white text-center shadow-lg">
+            OIL SLICK · LOW GRIP
+          </div>
+        )}
+
+        {telemetry.countdownText === null &&
+          !telemetry.wrongWay &&
+          !telemetry.onSlipSurface &&
+          telemetry.onRoughSurface && (
+            <div className="bg-orange-700/95 border border-orange-300/60 px-4 py-1.5 rounded-lg font-display font-bold text-xs sm:text-sm tracking-wider text-white text-center shadow-lg">
+              GRAVEL TRAP · SLOWING
+            </div>
+          )}
+
+        {telemetry.countdownText === null && !telemetry.wrongWay && telemetry.lapBannerText && (
+          <div className="bg-[#0b0e14]/88 border border-amber-400/40 px-5 py-2 rounded-lg font-display font-bold text-base sm:text-lg tracking-wider text-amber-300 text-center">
+            {telemetry.lapBannerText}
+          </div>
+        )}
+
+        {telemetry.countdownText === null &&
+          !telemetry.wrongWay &&
+          !telemetry.lapBannerText &&
+          telemetry.overtakeBannerText && (
+            <div className="bg-[#0b0e14]/88 border border-emerald-400/45 px-5 py-1.5 rounded-lg font-display font-bold text-sm sm:text-base tracking-wider text-emerald-300">
+              {telemetry.overtakeBannerText}
+            </div>
+          )}
+
+        {telemetry.countdownText === null &&
+          !telemetry.wrongWay &&
+          !telemetry.onSlipSurface &&
+          !telemetry.onRoughSurface &&
+          !telemetry.lapBannerText &&
+          !telemetry.overtakeBannerText &&
+          telemetry.sharpTurnCue !== null && (
+            <div className="bg-[#0b0e14]/90 border border-[#ef4444]/65 px-4 py-1.5 rounded-lg font-display font-bold text-xs sm:text-sm tracking-wider text-red-300 text-center shadow-lg">
+              {telemetry.sharpTurnCue === 'LEFT'
+                ? '◄◄ 100X HAIRPIN LEFT · HARD BRAKE'
+                : '100X HAIRPIN RIGHT · HARD BRAKE ►►'}
+            </div>
+          )}
+      </div>
+
+      {/* BOTTOM PERIMETER ROW */}
+      {touchButtonsVisible ? (
+        <div className="flex items-end justify-center pb-2">
+          {telemetry.controllerMode !== 'auto_accelerate_tilt' && (
+            <div className="bg-[#0b0e14]/86 border border-white/14 rounded-lg px-4 py-2 flex items-center gap-3.5">
+              <div className="flex items-baseline gap-1.5">
+                <span className="font-telemetry font-bold text-2xl sm:text-3xl leading-none text-white">
+                  {telemetry.speedKmh}
+                </span>
+                <span className="text-[10px] font-semibold tracking-wider text-slate-400">
+                  KM/H
+                </span>
+              </div>
+              <div className="w-px h-6 bg-white/12" aria-hidden="true" />
+              <div className="flex items-center gap-1.5 text-xs">
+                <span className="text-slate-400 text-[10px]">G</span>
+                <span className="font-telemetry font-bold text-sm text-amber-400">
+                  {telemetry.gear}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="flex items-end justify-between gap-4">
+          {/* Bottom-Left: Collapsible Desktop Keyboard Controls Strip */}
+          <div className="flex flex-col items-start">
+            <div className="pointer-events-auto hidden md:flex flex-col items-start">
+              <button
+                type="button"
+                onClick={() => setShowControls((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-slate-300 bg-[#0b0e14]/85 border border-white/14 rounded-md hover:text-white transition-colors cursor-pointer"
+              >
+                <span>Controls</span>
+                {showControls ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+              </button>
+
+              {showControls && (
+                <div className="mt-1.5 bg-[#0b0e14]/86 border border-white/14 rounded-lg px-3.5 py-2 text-[11px] text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1 max-w-[460px]">
+                  <span>
+                    <strong className="font-telemetry text-amber-300">W/↑</strong> Accel
+                  </span>
+                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <span>
+                    <strong className="font-telemetry text-amber-300">S/↓</strong> Brake/Rev
+                  </span>
+                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <span>
+                    <strong className="font-telemetry text-amber-300">A/D</strong> Steer
+                  </span>
+                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <span>
+                    <strong className="font-telemetry text-amber-300">Space</strong> Handbrake
+                  </span>
+                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <span>
+                    <strong className="font-telemetry text-amber-300">C</strong> Camera
+                  </span>
+                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <span>
+                    <strong className="font-telemetry text-amber-300">R</strong> Reset
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Bottom-Right: Digital Speedometer (KM/H), Gear & Curved Tachometer */}
+          <div className="bg-[#0b0e14]/88 border border-white/14 rounded-lg px-4 py-3 sm:px-5 sm:py-3.5 min-w-[172px] sm:min-w-[204px] flex flex-col items-center">
+            <div className="relative w-[132px] sm:w-[144px] h-[76px] sm:h-[84px] flex items-end justify-center">
+              <svg
+                width="144"
+                height="82"
+                viewBox="0 0 144 82"
+                className="absolute inset-0 w-full h-full overflow-visible"
+                aria-hidden="true"
+              >
+                <path
+                  d="M 16 74 A 56 56 0 0 1 128 74"
+                  fill="none"
+                  stroke="rgba(148, 163, 184, 0.2)"
+                  strokeWidth="9"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M 16 74 A 56 56 0 0 1 128 74"
+                  fill="none"
+                  stroke={rpmStrokeColor}
+                  strokeWidth="9"
+                  strokeLinecap="round"
+                  strokeDasharray={arcCircumference}
+                  strokeDashoffset={arcDashOffset}
+                />
+              </svg>
+
+              <div className="relative text-center pb-0.5">
+                <div className="font-telemetry font-bold text-3xl sm:text-4xl leading-none tracking-tight text-white">
+                  {telemetry.speedKmh}
+                </div>
+                <div className="text-[10px] sm:text-[11px] font-semibold tracking-widest text-slate-400 mt-1">
+                  KM/H
+                </div>
+              </div>
+            </div>
+
+            <div className="w-full mt-2 pt-2 border-t border-white/12 flex items-center justify-between text-xs">
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-400 text-[11px]">Gear</span>
+                <span className="font-telemetry font-bold text-sm text-amber-400 w-4 text-center">
+                  {telemetry.gear}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 text-[11px] font-semibold">
+                {telemetry.isHandbraking ? (
+                  <span className="text-amber-400">HANDBRAKE</span>
+                ) : telemetry.isBraking ? (
+                  <span className="text-red-400">BRAKE</span>
+                ) : (
+                  <span className="text-slate-400">RPM {Math.round(rpmClamped * 9000)}</span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile & Tablet 7-Mode Interactive Touch / Tilt / Gamepad Overlay */}
+      {renderTouchOverlay && (
+        <TouchControllerOverlay
+          controllerMode={telemetry.controllerMode}
+          gamepadName={telemetry.gamepadName}
+          onVirtualInput={onVirtualInput}
+          onClearInput={onClearVirtualInput}
+          onOpenControllerPicker={onOpenControllerPicker}
+        />
+      )}
+    </div>
+  );
+}
