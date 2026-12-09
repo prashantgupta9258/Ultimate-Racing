@@ -375,9 +375,9 @@ export function RacingHUD({
         </div>
       </div>
 
-      {/* CENTER-UPPER OVERLAYS: Race Start Countdown, Wrong Way, Lap & Overtake Cues */}
-      <div className="fixed inset-x-0 top-[14%] flex flex-col items-center gap-2 pointer-events-none px-4">
-        {telemetry.countdownText !== null && (
+      {/* CENTER-UPPER OVERLAY: Race Start Countdown Only */}
+      {telemetry.countdownText !== null && (
+        <div className="fixed inset-x-0 top-[14%] flex flex-col items-center gap-2 pointer-events-none px-4">
           <div className="bg-[#0b0e14]/90 border border-white/18 rounded-xl px-7 py-4 sm:px-8 sm:py-5 flex flex-col items-center shadow-2xl">
             <div className="flex items-center gap-3 mb-2.5" aria-hidden="true">
               {[1, 2, 3].map((idx) => {
@@ -417,58 +417,8 @@ export function RacingHUD({
                   : 'HOLD ON 30-CAR STARTING GRID'}
             </div>
           </div>
-        )}
-
-        {telemetry.countdownText === null && telemetry.wrongWay && (
-          <div className="bg-[#dc2626]/95 border border-red-300/40 px-4 py-2 rounded-lg font-display font-bold text-sm sm:text-base tracking-wider text-white text-center">
-            WRONG WAY — TURN AROUND OR TAP RESET
-          </div>
-        )}
-
-        {telemetry.countdownText === null && !telemetry.wrongWay && telemetry.onSlipSurface && (
-          <div className="bg-amber-600/95 border border-amber-300/60 px-4 py-1.5 rounded-lg font-display font-bold text-xs sm:text-sm tracking-wider text-white text-center shadow-lg">
-            OIL SLICK · LOW GRIP
-          </div>
-        )}
-
-        {telemetry.countdownText === null &&
-          !telemetry.wrongWay &&
-          !telemetry.onSlipSurface &&
-          telemetry.onRoughSurface && (
-            <div className="bg-orange-700/95 border border-orange-300/60 px-4 py-1.5 rounded-lg font-display font-bold text-xs sm:text-sm tracking-wider text-white text-center shadow-lg">
-              GRAVEL TRAP · SLOWING
-            </div>
-          )}
-
-        {telemetry.countdownText === null && !telemetry.wrongWay && telemetry.lapBannerText && (
-          <div className="bg-[#0b0e14]/88 border border-amber-400/40 px-5 py-2 rounded-lg font-display font-bold text-base sm:text-lg tracking-wider text-amber-300 text-center">
-            {telemetry.lapBannerText}
-          </div>
-        )}
-
-        {telemetry.countdownText === null &&
-          !telemetry.wrongWay &&
-          !telemetry.lapBannerText &&
-          telemetry.overtakeBannerText && (
-            <div className="bg-[#0b0e14]/88 border border-emerald-400/45 px-5 py-1.5 rounded-lg font-display font-bold text-sm sm:text-base tracking-wider text-emerald-300">
-              {telemetry.overtakeBannerText}
-            </div>
-          )}
-
-        {telemetry.countdownText === null &&
-          !telemetry.wrongWay &&
-          !telemetry.onSlipSurface &&
-          !telemetry.onRoughSurface &&
-          !telemetry.lapBannerText &&
-          !telemetry.overtakeBannerText &&
-          telemetry.sharpTurnCue !== null && (
-            <div className="bg-[#0b0e14]/90 border border-[#ef4444]/65 px-4 py-1.5 rounded-lg font-display font-bold text-xs sm:text-sm tracking-wider text-red-300 text-center shadow-lg">
-              {telemetry.sharpTurnCue === 'LEFT'
-                ? '◄◄ 100X HAIRPIN LEFT · HARD BRAKE'
-                : '100X HAIRPIN RIGHT · HARD BRAKE ►►'}
-            </div>
-          )}
-      </div>
+        </div>
+      )}
 
       {/* BOTTOM PERIMETER ROW */}
       {touchButtonsVisible ? (

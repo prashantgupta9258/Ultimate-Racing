@@ -18,6 +18,7 @@ import { RaceModeScreen } from './components/RaceModeScreen';
 import { RacingHUD } from './components/RacingHUD';
 import { FinishModal, PauseModal } from './components/GameModals';
 import { ControllerSettingsModal } from './components/ControllerSettingsModal';
+import { LandscapeLockOverlay } from './components/LandscapeLockOverlay';
 
 const INITIAL_TELEMETRY: RaceTelemetry = {
   phase: 'menu',
@@ -68,6 +69,22 @@ function detectTouchViewport(): boolean {
   return coarsePointer || (hasTouch && window.innerWidth <= 1180) || window.innerWidth <= 900;
 }
 
+function detectPortraitViewport(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.innerHeight > window.innerWidth;
+}
+
+function tryLockLandscapeOrientation(): void {
+  try {
+    const orientation = screen.orientation as ScreenOrientation & {
+      lock?: (mode: string) => Promise<void>;
+    };
+    orientation?.lock?.('landscape')?.catch?.(() => {});
+  } catch {
+    // Ignore unsupported browsers cleanly
+  }
+}
+
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<RacingEngine | null>(null);
@@ -79,20 +96,35 @@ export default function App() {
     useState<SavedCarCustomization>(DEFAULT_CUSTOMIZATION);
   const [selectedMode, setSelectedMode] = useState<RaceMode>('grand_prix');
   const [showTouchControls, setShowTouchControls] = useState<boolean>(detectTouchViewport);
+  const [isPortrait, setIsPortrait] = useState<boolean>(detectPortraitViewport);
   const [showControllerModal, setShowControllerModal] = useState<boolean>(false);
   const [webglError, setWebglError] = useState<string>('');
   const userToggledTouchRef = useRef(false);
 
-  // Sync automatic mobile/tablet touch detection on viewport resize unless user manually toggled
+  // Sync automatic mobile/tablet touch detection and landscape-only orientation check
   useEffect(() => {
-    const handleResize = () => {
+    const handleViewportChange = () => {
+      setIsPortrait(detectPortraitViewport());
       if (!userToggledTouchRef.current) {
         setShowTouchControls(detectTouchViewport());
       }
     };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    handleViewportChange();
+    window.addEventListener('resize', handleViewportChange);
+    window.addEventListener('orientationchange', handleViewportChange);
+    return () => {
+      window.removeEventListener('resize', handleViewportChange);
+      window.removeEventListener('orientationchange', handleViewportChange);
+    };
   }, []);
+
+  // Automatically pause an active race if the device is rotated into portrait view
+  useEffect(() => {
+    if (isPortrait && phase === 'playing') {
+      engineRef.current?.clearVirtualInput();
+      engineRef.current?.togglePause();
+    }
+  }, [isPortrait, phase]);
 
   // Mount Three.js WebGL engine once inside isolated ref container
   useEffect(() => {
@@ -126,6 +158,7 @@ export default function App() {
 
   // --- Main Menu & Mode Navigation ---
   const handlePlay = useCallback(() => {
+    tryLockLandscapeOrientation();
     engineRef.current?.startRace();
   }, []);
 
@@ -147,6 +180,7 @@ export default function App() {
   }, []);
 
   const handleStartMode = useCallback((mode: RaceMode) => {
+    tryLockLandscapeOrientation();
     setSelectedMode(mode);
     engineRef.current?.startRace(mode);
   }, []);
@@ -337,6 +371,9 @@ export default function App() {
           onMainMenu={handleMainMenu}
         />
       )}
+
+      {/* Landscape-Only Enforcement Gate */}
+      <LandscapeLockOverlay isPortrait={isPortrait} />
     </main>
   );
 }

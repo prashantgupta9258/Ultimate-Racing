@@ -95,7 +95,7 @@ export function RaceModeScreen({
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>BACK</span>
           </button>
-          <PWAInstallButton compact />
+          <PWAInstallButton compact mobileTabletOnly />
         </div>
 
         <div className="text-right leading-tight">
