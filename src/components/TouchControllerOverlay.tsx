@@ -5,12 +5,15 @@ import {
   Compass,
   Gamepad2,
   RotateCcw,
+  Zap,
 } from 'lucide-react';
 import type { ControllerMode, VirtualInputState } from '../game/types';
 
 interface TouchControllerOverlayProps {
   controllerMode: ControllerMode;
   gamepadName: string | null;
+  boostCharge: number;
+  isBoosting: boolean;
   onVirtualInput: (partial: Partial<VirtualInputState>) => void;
   onClearInput: () => void;
   onOpenControllerPicker: () => void;
@@ -346,6 +349,8 @@ function VirtualJoystickControl({
 export function TouchControllerOverlay({
   controllerMode,
   gamepadName,
+  boostCharge,
+  isBoosting,
   onVirtualInput,
   onClearInput,
   onOpenControllerPicker,
@@ -450,7 +455,31 @@ export function TouchControllerOverlay({
   const setGas = useCallback((accelerate: boolean) => onVirtualInput({ accelerate }), [onVirtualInput]);
   const setBrake = useCallback((brake: boolean) => onVirtualInput({ brake }), [onVirtualInput]);
   const setDrift = useCallback((handbrake: boolean) => onVirtualInput({ handbrake }), [onVirtualInput]);
+  const setBoost = useCallback((boost: boolean) => onVirtualInput({ boost }), [onVirtualInput]);
   const setSteerAxis = useCallback((steerAxis: number) => onVirtualInput({ steerAxis }), [onVirtualInput]);
+
+  const boostReady = boostCharge >= 5 || isBoosting;
+
+  const boostButton = (sizeClass = 'px-3.5 h-10 text-xs') => (
+    <HoldButton
+      onChange={setBoost}
+      baseClass={
+        isBoosting
+          ? 'bg-sky-500 border-cyan-200 text-slate-950 shadow-[0_0_16px_rgba(56,189,248,0.65)]'
+          : boostReady
+            ? 'bg-[#082032]/90 border-sky-400/65 text-sky-300'
+            : 'bg-[#0b0e14]/75 border-white/15 text-slate-500'
+      }
+      activeClass="bg-sky-400 border-cyan-100 text-slate-950 shadow-[0_0_20px_rgba(56,189,248,0.85)]"
+      className={sizeClass}
+    >
+      <span className="inline-flex items-center gap-1 leading-none">
+        <Zap className="w-3.5 h-3.5" />
+        <span>BOOST</span>
+        <span className="font-telemetry text-[10px] opacity-85">{boostCharge}%</span>
+      </span>
+    </HoldButton>
+  );
 
   // Shared button blocks
   const steerButtons = (
@@ -476,13 +505,31 @@ export function TouchControllerOverlay({
 
   const pedalCluster = (align: 'left' | 'right') => (
     <div className={`flex flex-col ${align === 'right' ? 'items-end' : 'items-start'} gap-2`}>
-      <HoldButton
-        label="DRIFT"
-        onChange={setDrift}
-        baseClass="bg-[#0b0e14]/82 border-amber-400/40 text-amber-300"
-        activeClass="bg-amber-500 border-amber-200 text-slate-950"
-        className="px-4 h-10 text-xs"
-      />
+      <div className="flex items-center gap-2">
+        {align === 'right' ? (
+          <>
+            {boostButton('px-3 h-10 text-[11px]')}
+            <HoldButton
+              label="DRIFT"
+              onChange={setDrift}
+              baseClass="bg-[#0b0e14]/82 border-amber-400/40 text-amber-300"
+              activeClass="bg-amber-500 border-amber-200 text-slate-950"
+              className="px-3.5 h-10 text-[11px]"
+            />
+          </>
+        ) : (
+          <>
+            <HoldButton
+              label="DRIFT"
+              onChange={setDrift}
+              baseClass="bg-[#0b0e14]/82 border-amber-400/40 text-amber-300"
+              activeClass="bg-amber-500 border-amber-200 text-slate-950"
+              className="px-3.5 h-10 text-[11px]"
+            />
+            {boostButton('px-3 h-10 text-[11px]')}
+          </>
+        )}
+      </div>
       <div className="flex items-end gap-2.5 sm:gap-3">
         {align === 'right' ? (
           <>
@@ -538,7 +585,7 @@ export function TouchControllerOverlay({
           </div>
           <span className="text-slate-400 hidden sm:inline">
             {gamepadName
-              ? 'L-Stick Steer · R2 Gas · L2 Brake · B Drift · Y Cam'
+              ? 'L-Stick Steer · R2 Gas · L2 Brake · LB Boost · B Drift · Y Cam'
               : 'Connect Bluetooth or USB controller & press any button'}
           </span>
           <button
@@ -558,14 +605,15 @@ export function TouchControllerOverlay({
     const indicatorPct = 50 - tiltAxis * 45; // 5%..95%
     return (
       <div className="pointer-events-none fixed inset-x-0 safe-touch-bottom z-15 flex items-end justify-between gap-3">
-        {/* Left: Drift + fallback left nudge when tilt sensor is unavailable */}
+        {/* Left: Boost + Drift + fallback left nudge when tilt sensor is unavailable */}
         <div className="pointer-events-auto flex flex-col items-start gap-2">
+          {boostButton('px-3.5 h-11 text-xs')}
           <HoldButton
             label="DRIFT"
             onChange={setDrift}
             baseClass="bg-[#0b0e14]/82 border-amber-400/40 text-amber-300"
             activeClass="bg-amber-500 border-amber-200 text-slate-950"
-            className="w-[74px] h-[54px] text-xs"
+            className="w-[82px] h-[48px] text-xs"
           />
           {!tiltAvailable && (
             <HoldButton
@@ -640,7 +688,7 @@ export function TouchControllerOverlay({
     );
   }
 
-  // 3. Auto Accelerate (split left/right steering + brake & drift)
+  // 3. Auto Accelerate (split left/right steering + brake, boost & drift)
   if (controllerMode === 'auto_accelerate') {
     return (
       <div className="pointer-events-none fixed inset-x-0 safe-touch-bottom z-15 flex items-end justify-between gap-3">
@@ -664,9 +712,7 @@ export function TouchControllerOverlay({
 
         <div className="pointer-events-auto flex flex-col items-end gap-2">
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-semibold tracking-wider text-emerald-400 bg-[#0b0e14]/84 border border-emerald-400/30 px-2.5 py-1 rounded">
-              AUTO GAS
-            </span>
+            {boostButton('px-3 h-10 text-[11px]')}
             <HoldButton
               label="BRAKE"
               onChange={setBrake}

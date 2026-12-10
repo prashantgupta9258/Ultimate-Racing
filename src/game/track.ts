@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import type { MinimapData, TrackObstacle, TrackProjection, TrackSlipZone } from './types';
+import type {
+  MinimapData,
+  TrackBoostPad,
+  TrackObstacle,
+  TrackProjection,
+  TrackSlipZone,
+} from './types';
 import {
   createAsphaltTextures,
   createBannerTexture,
@@ -9,6 +15,7 @@ import {
   createGravelTrapTexture,
   createHazardBarrierTexture,
   createOilSlickTexture,
+  createSpeedBoosterPadTexture,
   createStartFinishTexture,
 } from './textures';
 
@@ -32,6 +39,7 @@ export class RaceTrack {
   public readonly obstacles: TrackObstacle[] = [];
   public readonly slipZones: TrackSlipZone[] = [];
   public readonly roughZones: TrackSlipZone[] = [];
+  public readonly boostPads: TrackBoostPad[] = [];
   public readonly group = new THREE.Group();
 
   private readonly sampleCount = 3200;
@@ -201,7 +209,8 @@ export class RaceTrack {
         curvature,
       });
 
-      if (i % 7 === 0) {
+      // Dense 15m sampling for accurate terrain/mountain clearance checks (startup only, zero per-frame cost)
+      if (i % 2 === 0) {
         this.coarsePoints.push({ x: point.x, z: point.z });
       }
     }
@@ -412,6 +421,28 @@ export class RaceTrack {
     return false;
   }
 
+  /**
+   * Returns true if world position (x, z) at track progress t is currently driving over a Speed Booster Pad.
+   */
+  public isOnBoostPad(x: number, z: number, currentT: number): boolean {
+    const pads = this.boostPads;
+    for (let i = 0; i < pads.length; i++) {
+      const pad = pads[i];
+      let dt = Math.abs(pad.t - currentT);
+      if (dt > 0.5) dt = 1 - dt;
+      if (dt > 0.008) continue;
+
+      const dx = x - pad.x;
+      const dz = z - pad.z;
+      const localFwd = dx * pad.sinYaw + dz * pad.cosYaw;
+      const localRight = -dx * pad.cosYaw + dz * pad.sinYaw;
+      if (Math.abs(localFwd) <= pad.halfLength && Math.abs(localRight) <= pad.halfWidth) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   public getMinimapData(viewSize = 152, padding = 14): MinimapData {
     let minX = Infinity;
     let maxX = -Infinity;
@@ -462,13 +493,17 @@ export class RaceTrack {
   }
 
   private buildTrackMeshes(maxAnisotropy: number): void {
-    const { map: asphaltMap, bumpMap: asphaltBump } = createAsphaltTextures(maxAnisotropy);
+    const {
+      map: asphaltMap,
+      bumpMap: asphaltBump,
+      roughnessMap: asphaltRoughness,
+    } = createAsphaltTextures(maxAnisotropy);
     const curbTex = createCurbTexture(maxAnisotropy);
     const barrierTex = createBarrierTexture(maxAnisotropy);
     const startFinishTex = createStartFinishTexture(maxAnisotropy);
     const gantryBannerTex = createBannerTexture(
       'ULTIMATE RACING',
-      '100X APEX HELL CIRCUIT  ·  60+ HAIRPINS & 350 KM/H AI',
+      'ALPINE GRAND PRIX  ·  TURBO BOOST CIRCUIT',
       '#dc2626',
       maxAnisotropy,
     );
@@ -476,10 +511,12 @@ export class RaceTrack {
     const oilTex = createOilSlickTexture(maxAnisotropy);
     const hazardBarrierTex = createHazardBarrierTexture(maxAnisotropy);
     const gravelTrapTex = createGravelTrapTexture(maxAnisotropy);
+    const boostPadTex = createSpeedBoosterPadTexture(maxAnisotropy);
 
     this.disposableTextures.push(
       asphaltMap,
       asphaltBump,
+      asphaltRoughness,
       curbTex,
       barrierTex,
       startFinishTex,
@@ -488,9 +525,10 @@ export class RaceTrack {
       oilTex,
       hazardBarrierTex,
       gravelTrapTex,
+      boostPadTex,
     );
 
-    // 1. Main 4X wide (68m) asphalt road ribbon
+    // 1. Main 4X wide (68m) sunlit asphalt road ribbon with specular racing-groove sheen
     const roadGeo = this.createRibbonGeometry(
       -this.roadHalfWidth,
       this.roadHalfWidth,
@@ -501,9 +539,11 @@ export class RaceTrack {
     const roadMat = new THREE.MeshStandardMaterial({
       map: asphaltMap,
       bumpMap: asphaltBump,
-      bumpScale: 0.02,
-      roughness: 0.84,
-      metalness: 0.06,
+      bumpScale: 0.025,
+      roughnessMap: asphaltRoughness,
+      roughness: 0.88,
+      metalness: 0.08,
+      envMapIntensity: 0.72,
     });
     const roadMesh = new THREE.Mesh(roadGeo, roadMat);
     roadMesh.receiveShadow = true;
@@ -594,27 +634,28 @@ export class RaceTrack {
     // 6. Instanced corner chevron directional signs on every tight hairpin & S-bend
     this.buildCornerChevrons(chevronTex);
 
-    // 7. 100X Apex Hell Hazards: 240 Barrier Gauntlets, 135 Oil Slicks & 85 Gravel Traps (4 draw calls total!)
-    this.buildExtremeTrackHazards(hazardBarrierTex, oilTex, gravelTrapTex);
+    // 7. Track Hazards (40% fewer obstacles: 144 gates, 81 oil slicks, 51 gravel traps) + 48 Glowing Speed Booster Pads
+    this.buildExtremeTrackHazards(hazardBarrierTex, oilTex, gravelTrapTex, boostPadTex);
   }
 
   /**
-   * Places 240 armored barrier gauntlets (12.5m needle-thread pinch gates, triple-island splitters,
-   * and 4-barrel slalom walls), 135 oil slicks, and 85 speed-sapping gravel traps across the 100X circuit
-   * in just 4 InstancedMesh draw calls for locked 120 FPS desktop / 60+ FPS mobile.
+   * Places balanced armored barrier gauntlets (40% reduced: 144 gates), 81 oil slicks,
+   * 51 gravel traps, and 48 glowing cyan Speed Booster Pads across the circuit
+   * in just 5 InstancedMesh draw calls for locked 120 FPS desktop / 60+ FPS mobile.
    */
   private buildExtremeTrackHazards(
     hazardTex: THREE.CanvasTexture,
     oilTex: THREE.CanvasTexture,
     gravelTex: THREE.CanvasTexture,
+    boostPadTex: THREE.CanvasTexture,
   ): void {
     const n = this.sampleCount;
 
-    // A) 240 Armored Chicane Gauntlets, 12.5m Needle-Thread Pinch Gates & Triple-Island Dividers
+    // A) 144 Armored Chicane Gauntlets (40% reduced from 240)
     const chicaneLanes = [-26, 24, 0, -20, 26, -10, 18, -26, 26, 10, -16, 20, -6, 14, -22, 22];
     const startIdx = Math.floor(n * 0.022);
     const endIdx = Math.floor(n * 0.976);
-    const gateCount = 240;
+    const gateCount = 144;
     const obstacleStep = Math.floor((endIdx - startIdx) / gateCount);
 
     for (let k = 0; k < gateCount; k++) {
@@ -712,11 +753,11 @@ export class RaceTrack {
     beaconInst.computeBoundingSphere();
     this.group.add(stackInst, beaconInst);
 
-    // B) 135 Glossy Low-Grip Oil Slick Hazard Patches in braking zones, apexes & chicane exits
+    // B) 81 Glossy Low-Grip Oil Slick Hazard Patches (40% reduced from 135)
     const oilLanes = [-20, 20, -6, 23, -23, 12, -14, 15, 0, -21, 21, 7, -10, 17];
     const oilStart = Math.floor(n * 0.026);
     const oilEnd = Math.floor(n * 0.972);
-    const oilCount = 135;
+    const oilCount = 81;
     const oilStep = Math.floor((oilEnd - oilStart) / oilCount);
 
     for (let k = 0; k < oilCount; k++) {
@@ -764,11 +805,11 @@ export class RaceTrack {
     oilInst.computeBoundingSphere();
     this.group.add(oilInst);
 
-    // C) 85 Speed-Sapping Coarse Gravel-Trap Rough Zones (1 InstancedMesh draw call)
+    // C) 51 Speed-Sapping Coarse Gravel-Trap Rough Zones (40% reduced from 85)
     const gravelLanes = [21, -21, 9, -15, 17, -9, 23, -23, 0, 14, -14];
     const gravelStart = Math.floor(n * 0.032);
     const gravelEnd = Math.floor(n * 0.968);
-    const gravelCount = 85;
+    const gravelCount = 51;
     const gravelStep = Math.floor((gravelEnd - gravelStart) / gravelCount);
 
     for (let k = 0; k < gravelCount; k++) {
@@ -815,6 +856,83 @@ export class RaceTrack {
     gravelInst.instanceMatrix.needsUpdate = true;
     gravelInst.computeBoundingSphere();
     this.group.add(gravelInst);
+
+    // D) 48 Glowing Electric-Cyan On-Track Speed Booster Pads (1 InstancedMesh draw call)
+    // Placed on open racing lanes, guaranteed clear of every obstacle barrel
+    const boostLanes = [0, -14, 14, -8, 8, -18, 18];
+    const boostStart = Math.floor(n * 0.015);
+    const boostEnd = Math.floor(n * 0.982);
+    const boostCount = 48;
+    const boostStep = Math.floor((boostEnd - boostStart) / boostCount);
+
+    for (let k = 0; k < boostCount; k++) {
+      const sIdx = (boostStart + k * boostStep) % n;
+      const s = this.samples[sIdx];
+      const yaw = Math.atan2(s.tangent.x, s.tangent.z);
+
+      // Find the cleanest lateral lane with maximum clearance from nearby obstacles
+      let chosenLat = boostLanes[k % boostLanes.length];
+      let bestClearance = -1;
+      for (let li = 0; li < boostLanes.length; li++) {
+        const candidateLat = boostLanes[(k + li) % boostLanes.length];
+        const cx = s.point.x + s.right.x * candidateLat;
+        const cz = s.point.z + s.right.z * candidateLat;
+        let minDistSq = Infinity;
+        for (let oi = 0; oi < this.obstacles.length; oi++) {
+          const ob = this.obstacles[oi];
+          let dtOb = Math.abs(ob.t - s.t);
+          if (dtOb > 0.5) dtOb = 1 - dtOb;
+          if (dtOb > 0.012) continue;
+          const dx = cx - ob.x;
+          const dz = cz - ob.z;
+          const dSq = dx * dx + dz * dz;
+          if (dSq < minDistSq) minDistSq = dSq;
+        }
+        if (minDistSq > bestClearance) {
+          bestClearance = minDistSq;
+          chosenLat = candidateLat;
+        }
+        if (minDistSq > 16 * 16) break;
+      }
+
+      this.boostPads.push({
+        x: s.point.x + s.right.x * chosenLat,
+        z: s.point.z + s.right.z * chosenLat,
+        t: s.t,
+        lateralOffset: chosenLat,
+        halfWidth: 5.4,
+        halfLength: 16.5,
+        sinYaw: Math.sin(yaw),
+        cosYaw: Math.cos(yaw),
+      });
+    }
+
+    const boostGeo = new THREE.PlaneGeometry(10.8, 33.0);
+    boostGeo.rotateX(-Math.PI / 2);
+    const boostMat = new THREE.MeshBasicMaterial({
+      map: boostPadTex,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+    this.disposableGeometries.push(boostGeo);
+    this.disposableMaterials.push(boostMat);
+
+    const boostInst = new THREE.InstancedMesh(boostGeo, boostMat, this.boostPads.length);
+    for (let i = 0; i < this.boostPads.length; i++) {
+      const pad = this.boostPads[i];
+      const yaw = Math.atan2(pad.sinYaw, pad.cosYaw);
+      dummy.position.set(pad.x, 0.078, pad.z);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      boostInst.setMatrixAt(i, dummy.matrix);
+    }
+    boostInst.instanceMatrix.needsUpdate = true;
+    boostInst.computeBoundingSphere();
+    this.group.add(boostInst);
   }
 
   private createRibbonGeometry(

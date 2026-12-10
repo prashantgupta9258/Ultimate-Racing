@@ -14,97 +14,121 @@ function makeCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRe
 export interface AsphaltTextureSet {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
 }
 
 /**
- * Generates realistic dark motorsport asphalt with aggregate grain, rubberized
- * racing groove, crisp white outer track limits, and dashed yellow center line.
+ * Generates photorealistic sunlit motorsport asphalt with realistic mineral aggregate,
+ * glossy rubberized racing grooves, subtle damp/tar sheen roughness variation,
+ * crisp white outer track limits, and dashed lane markings.
  */
 export function createAsphaltTextures(maxAnisotropy: number): AsphaltTextureSet {
   const width = 1024;
   const height = 512;
   const [canvas, ctx] = makeCanvas(width, height);
   const [bumpCanvas, bumpCtx] = makeCanvas(width, height);
+  const [roughCanvas, roughCtx] = makeCanvas(width, height);
 
-  // Base dark asphalt tone
-  ctx.fillStyle = '#252930';
+  // Realistic sunlit motorway/circuit tarmac tone
+  ctx.fillStyle = '#343942';
   ctx.fillRect(0, 0, width, height);
 
   bumpCtx.fillStyle = '#808080';
   bumpCtx.fillRect(0, 0, width, height);
 
-  // Subtle racing-line rubber darkening across lanes
-  const drawLaneGroove = (cx: number) => {
-    const grad = ctx.createLinearGradient(cx - 56, 0, cx + 56, 0);
-    grad.addColorStop(0, 'rgba(12, 14, 18, 0)');
-    grad.addColorStop(0.5, 'rgba(12, 14, 18, 0.28)');
-    grad.addColorStop(1, 'rgba(12, 14, 18, 0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(cx - 56, 0, 112, height);
-  };
-  drawLaneGroove(width * 0.17);
-  drawLaneGroove(width * 0.38);
-  drawLaneGroove(width * 0.62);
-  drawLaneGroove(width * 0.83);
+  // Base tarmac roughness (medium-matte ~0.72 so sunlight catches sheen at grazing angles)
+  roughCtx.fillStyle = 'rgb(184, 184, 184)';
+  roughCtx.fillRect(0, 0, width, height);
 
-  // Deterministic pseudo-random asphalt aggregate grain
+  // Subtle paved lane panel shading + glossy tire-polished racing tracks
+  const drawLaneGroove = (cx: number) => {
+    const grad = ctx.createLinearGradient(cx - 64, 0, cx + 64, 0);
+    grad.addColorStop(0, 'rgba(18, 21, 26, 0)');
+    grad.addColorStop(0.5, 'rgba(18, 21, 26, 0.34)');
+    grad.addColorStop(1, 'rgba(18, 21, 26, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(cx - 64, 0, 128, height);
+
+    // Rubber-polished grooves are smoother (lower roughness -> crisp sunlight reflection)
+    const rGrad = roughCtx.createLinearGradient(cx - 58, 0, cx + 58, 0);
+    rGrad.addColorStop(0, 'rgba(95, 95, 95, 0)');
+    rGrad.addColorStop(0.5, 'rgba(95, 95, 95, 0.75)');
+    rGrad.addColorStop(1, 'rgba(95, 95, 95, 0)');
+    roughCtx.fillStyle = rGrad;
+    roughCtx.fillRect(cx - 58, 0, 116, height);
+  };
+  drawLaneGroove(width * 0.16);
+  drawLaneGroove(width * 0.37);
+  drawLaneGroove(width * 0.63);
+  drawLaneGroove(width * 0.84);
+
+  // Deterministic pseudo-random mineral aggregate & micro-speckle
   let seed = 1337;
   const nextRand = () => {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
 
-  for (let i = 0; i < 26000; i++) {
+  for (let i = 0; i < 32000; i++) {
     const x = nextRand() * width;
     const y = nextRand() * height;
-    const size = 1 + nextRand() * 2.2;
-    const v = 30 + Math.floor(nextRand() * 34);
+    const size = 1 + nextRand() * 2.1;
+    const v = 38 + Math.floor(nextRand() * 46);
     ctx.fillStyle = `rgb(${v}, ${v + 2}, ${v + 5})`;
     ctx.fillRect(x, y, size, size);
 
-    const b = 95 + Math.floor(nextRand() * 75);
+    const b = 86 + Math.floor(nextRand() * 88);
     bumpCtx.fillStyle = `rgb(${b}, ${b}, ${b})`;
     bumpCtx.fillRect(x, y, size, size);
   }
 
-  // Subtle longitudinal asphalt seam streaks
-  for (let i = 0; i < 140; i++) {
+  // Realistic longitudinal tar-seal streaks & sunlit micro-variation
+  for (let i = 0; i < 180; i++) {
     const x = nextRand() * width;
-    ctx.fillStyle = nextRand() > 0.5 ? 'rgba(255,255,255,0.024)' : 'rgba(0,0,0,0.045)';
-    ctx.fillRect(x, 0, 1 + nextRand() * 2, height);
+    const w = 1 + nextRand() * 2.5;
+    ctx.fillStyle = nextRand() > 0.45 ? 'rgba(255,255,255,0.032)' : 'rgba(8,10,14,0.065)';
+    ctx.fillRect(x, 0, w, height);
+
+    roughCtx.fillStyle = nextRand() > 0.5 ? 'rgba(110,110,110,0.3)' : 'rgba(215,215,215,0.22)';
+    roughCtx.fillRect(x, 0, w * 1.8, height);
   }
 
   // Crisp outer white boundary lines scaled cleanly for 68m 4X-width super-circuit
   const edgeMargin = 18;
   const edgeLineWidth = 10;
-  ctx.fillStyle = '#f1f5f9';
+  ctx.fillStyle = '#f8fafc';
   ctx.fillRect(edgeMargin, 0, edgeLineWidth, height);
   ctx.fillRect(width - edgeMargin - edgeLineWidth, 0, edgeLineWidth, height);
 
-  // Subtle outer shoulder strip tint outside white line
-  ctx.fillStyle = 'rgba(16, 19, 24, 0.45)';
+  // Painted markings have slightly glossier paint finish
+  roughCtx.fillStyle = 'rgb(125, 125, 125)';
+  roughCtx.fillRect(edgeMargin, 0, edgeLineWidth, height);
+  roughCtx.fillRect(width - edgeMargin - edgeLineWidth, 0, edgeLineWidth, height);
+
+  // Subtle darker outer shoulder strip tint outside white line
+  ctx.fillStyle = 'rgba(20, 24, 30, 0.42)';
   ctx.fillRect(0, 0, edgeMargin, height);
   ctx.fillRect(width - edgeMargin, 0, edgeMargin, height);
 
-  // Dashed yellow center racing dividers (double yellow dashes for high readability)
+  // Double yellow highway/circuit center dividers
   ctx.fillStyle = '#facc15';
   const dashCount = 2;
   const dashPeriod = height / dashCount;
-  const dashLen = dashPeriod * 0.54;
+  const dashLen = dashPeriod * 0.56;
   for (let i = 0; i < dashCount; i++) {
-    const yStart = i * dashPeriod + dashPeriod * 0.23;
+    const yStart = i * dashPeriod + dashPeriod * 0.22;
     ctx.fillRect(width * 0.5 - 8, yStart, 5, dashLen);
     ctx.fillRect(width * 0.5 + 3, yStart, 5, dashLen);
   }
 
   // Clean multi-lane dashed white dividers (6 wide racing lanes across 68m road)
-  ctx.fillStyle = 'rgba(241, 245, 249, 0.36)';
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.48)';
   const laneFractions = [1 / 6, 2 / 6, 4 / 6, 5 / 6];
   for (const frac of laneFractions) {
     const lx = width * frac - 2;
     for (let i = 0; i < 4; i++) {
-      const yStart = i * (height / 4) + 26;
-      ctx.fillRect(lx, yStart, 4, 52);
+      const yStart = i * (height / 4) + 24;
+      ctx.fillRect(lx, yStart, 4, 56);
     }
   }
 
@@ -119,7 +143,12 @@ export function createAsphaltTextures(maxAnisotropy: number): AsphaltTextureSet 
   bumpMap.wrapT = THREE.RepeatWrapping;
   bumpMap.anisotropy = maxAnisotropy;
 
-  return { map, bumpMap };
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = THREE.ClampToEdgeWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.anisotropy = maxAnisotropy;
+
+  return { map, bumpMap, roughnessMap };
 }
 
 /**
@@ -179,11 +208,11 @@ export function createStartFinishTexture(maxAnisotropy: number): THREE.CanvasTex
 }
 
 /**
- * Lush alpine grass ground texture with organic color variation.
+ * Sunlit European/Alpine hillside grass texture with rich organic meadow tones & soil speckles.
  */
 export function createGrassTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(512, 512);
-  ctx.fillStyle = '#426b36';
+  ctx.fillStyle = '#4c7738';
   ctx.fillRect(0, 0, 512, 512);
 
   let seed = 4242;
@@ -192,14 +221,20 @@ export function createGrassTexture(maxAnisotropy: number): THREE.CanvasTexture {
     return (seed - 1) / 2147483646;
   };
 
-  // Broad meadow mottling
-  for (let i = 0; i < 220; i++) {
+  // Broad sunlit meadow & golden-olive grass patches
+  for (let i = 0; i < 280; i++) {
     const x = rand() * 512;
     const y = rand() * 512;
-    const r = 18 + rand() * 48;
+    const r = 16 + rand() * 54;
     const grad = ctx.createRadialGradient(x, y, 2, x, y, r);
-    const warm = rand() > 0.5;
-    grad.addColorStop(0, warm ? 'rgba(92, 134, 58, 0.24)' : 'rgba(42, 74, 34, 0.24)');
+    const tone = rand();
+    if (tone < 0.35) {
+      grad.addColorStop(0, 'rgba(122, 152, 62, 0.28)'); // warm sunlit grass
+    } else if (tone < 0.72) {
+      grad.addColorStop(0, 'rgba(42, 78, 34, 0.28)'); // lush deep shadow grass
+    } else {
+      grad.addColorStop(0, 'rgba(116, 102, 68, 0.18)'); // dry earth undertone
+    }
     grad.addColorStop(1, 'rgba(66, 107, 54, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
@@ -207,12 +242,12 @@ export function createGrassTexture(maxAnisotropy: number): THREE.CanvasTexture {
     ctx.fill();
   }
 
-  // Fine grass blades noise
-  for (let i = 0; i < 14000; i++) {
+  // Fine organic grass blades & wildflowers
+  for (let i = 0; i < 18000; i++) {
     const x = rand() * 512;
     const y = rand() * 512;
-    const g = 88 + Math.floor(rand() * 46);
-    ctx.fillStyle = `rgb(${Math.floor(g * 0.62)}, ${g}, ${Math.floor(g * 0.48)})`;
+    const g = 92 + Math.floor(rand() * 54);
+    ctx.fillStyle = `rgb(${Math.floor(g * 0.66)}, ${g}, ${Math.floor(g * 0.44)})`;
     ctx.fillRect(x, y, 2, 4);
   }
 
@@ -479,50 +514,67 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Atmospheric late-afternoon sky dome gradient with soft sunlit horizon and painted clouds.
+ * Crisp sunlit motorsport sky dome with deep sapphire zenith, glowing afternoon sun corona,
+ * layered volumetric-style cumulus clouds, and warm golden atmospheric horizon haze.
  */
 export function createSkyDomeTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(1024, 512);
   const skyGrad = ctx.createLinearGradient(0, 0, 0, 512);
-  skyGrad.addColorStop(0.0, '#1d4f91'); // deep alpine zenith
-  skyGrad.addColorStop(0.28, '#3b82c4'); // clear mid sky
-  skyGrad.addColorStop(0.46, '#87bfe8'); // bright lower sky
-  skyGrad.addColorStop(0.53, '#dceaf7'); // crisp misty horizon
-  skyGrad.addColorStop(0.58, '#f6d8b8'); // warm golden horizon haze
-  skyGrad.addColorStop(1.0, '#8ca894'); // below-horizon bounce
+  skyGrad.addColorStop(0.0, '#0f3d7a'); // deep crystal zenith
+  skyGrad.addColorStop(0.24, '#246ab8'); // vibrant azure upper sky
+  skyGrad.addColorStop(0.43, '#72b4e8'); // bright alpine mid sky
+  skyGrad.addColorStop(0.51, '#d6e9f8'); // luminous horizon mist
+  skyGrad.addColorStop(0.56, '#f9e1c2'); // warm golden horizon sun-glow
+  skyGrad.addColorStop(1.0, '#78967c'); // grounded valley bounce
 
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, 1024, 512);
 
-  // Warm sun glow near horizon
+  // Radiant sunlit golden corona
   const sunX = 240;
-  const sunY = 235;
-  const sunGrad = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, 175);
-  sunGrad.addColorStop(0, 'rgba(255, 252, 232, 0.95)');
-  sunGrad.addColorStop(0.18, 'rgba(255, 236, 186, 0.55)');
-  sunGrad.addColorStop(0.55, 'rgba(254, 215, 170, 0.16)');
+  const sunY = 224;
+  const sunGrad = ctx.createRadialGradient(sunX, sunY, 6, sunX, sunY, 210);
+  sunGrad.addColorStop(0, 'rgba(255, 255, 245, 1.0)');
+  sunGrad.addColorStop(0.12, 'rgba(255, 244, 206, 0.85)');
+  sunGrad.addColorStop(0.36, 'rgba(255, 224, 174, 0.34)');
+  sunGrad.addColorStop(0.7, 'rgba(254, 215, 170, 0.1)');
   sunGrad.addColorStop(1, 'rgba(254, 215, 170, 0)');
   ctx.fillStyle = sunGrad;
-  ctx.fillRect(sunX - 180, sunY - 180, 360, 360);
+  ctx.fillRect(sunX - 220, sunY - 220, 440, 440);
 
-  // Soft wispy cloud bands
+  // Layered sunlit cumulus cloud banks (bright white tops, soft cool-grey undersides)
   let seed = 9001;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < 58; i++) {
     const cx = rand() * 1024;
-    const cy = 115 + rand() * 135;
-    const rx = 45 + rand() * 95;
-    const ry = 8 + rand() * 16;
-    const alpha = 0.08 + rand() * 0.16;
+    const cy = 96 + rand() * 148;
+    const rx = 42 + rand() * 108;
+    const ry = 10 + rand() * 20;
+    const alpha = 0.12 + rand() * 0.24;
 
+    // Subtle cool underside
+    ctx.save();
+    ctx.translate(cx, cy + ry * 0.28);
+    ctx.scale(1, (ry * 0.72) / rx);
+    const shadowG = ctx.createRadialGradient(0, 0, 4, 0, 0, rx);
+    shadowG.addColorStop(0, `rgba(176, 198, 224, ${alpha * 0.72})`);
+    shadowG.addColorStop(1, 'rgba(176, 198, 224, 0)');
+    ctx.fillStyle = shadowG;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Sunlit white upper puff
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(1, ry / rx);
     const cg = ctx.createRadialGradient(0, 0, 4, 0, 0, rx);
     cg.addColorStop(0, `rgba(255, 253, 248, ${alpha})`);
+    cg.addColorStop(0.65, `rgba(255, 250, 242, ${alpha * 0.45})`);
     cg.addColorStop(1, 'rgba(255, 253, 248, 0)');
     ctx.fillStyle = cg;
     ctx.beginPath();
@@ -642,5 +694,77 @@ export function createGravelTrapTexture(maxAnisotropy: number): THREE.CanvasText
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+/**
+ * Glowing electric-cyan triple-chevron on-track Speed Booster Pad texture.
+ */
+export function createSpeedBoosterPadTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 512);
+  ctx.clearRect(0, 0, 256, 512);
+
+  // Dark metallic runway plate with neon cyan border glow
+  const plateGrad = ctx.createLinearGradient(0, 0, 0, 512);
+  plateGrad.addColorStop(0, 'rgba(6, 182, 212, 0.18)');
+  plateGrad.addColorStop(0.5, 'rgba(14, 165, 233, 0.34)');
+  plateGrad.addColorStop(1, 'rgba(6, 182, 212, 0.18)');
+  ctx.fillStyle = plateGrad;
+  ctx.fillRect(14, 8, 228, 496);
+
+  // Crisp glowing cyan side rails
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(10, 8, 10, 496);
+  ctx.fillRect(236, 8, 10, 496);
+
+  // Four stacked glowing forward chevrons pointing toward +Z (bottom-to-top in UV -> forward)
+  for (let i = 0; i < 4; i++) {
+    const baseY = 66 + i * 114;
+    ctx.fillStyle = i % 2 === 0 ? '#67e8f9' : '#e0f2fe';
+    ctx.beginPath();
+    ctx.moveTo(128, baseY - 38);
+    ctx.lineTo(212, baseY + 26);
+    ctx.lineTo(212, baseY + 62);
+    ctx.lineTo(128, baseY - 2);
+    ctx.lineTo(44, baseY + 62);
+    ctx.lineTo(44, baseY + 26);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+/**
+ * Crisp European-style motorsport license plate for rear car detailing.
+ */
+export function createLicensePlateTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 64);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 256, 64);
+
+  // Blue euro strip on left
+  ctx.fillStyle = '#1d4ed8';
+  ctx.fillRect(0, 0, 32, 64);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(10, 14, 12, 12);
+
+  // Dark metal border
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, 250, 58);
+
+  // Crisp stamped registration lettering
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '700 36px "Chakra Petch", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('ULT·GT1', 144, 34);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }

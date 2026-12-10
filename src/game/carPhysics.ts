@@ -7,6 +7,7 @@ export interface LapProgressionEvents {
   raceFinished: boolean;
   newLapNumber: number;
   completedLapTimeMs: number | null;
+  hitBoostPad: boolean;
 }
 
 /**
@@ -32,11 +33,15 @@ export class ArcadeCarPhysics {
   private prevTrackT = 0.992;
   private highestCheckpoint = 0; // 0..3 sectors cleared in current lap
   private hasStartedLap = false;
+  private boostPadTimer = 0;
+  private wasOnBoostPad = false;
 
-  // 100X Apex Hell Hyper-Speed Pro-Arcade Tuning (m/s, radians, etc.)
-  private readonly maxForwardSpeed = 98.6; // ~355 KM/H hypercar pace to duel 350 KM/H AI rivals
+  // 100X Apex Hell Hyper-Speed Pro-Arcade Tuning + Speed Booster (m/s, radians, etc.)
+  private readonly maxForwardSpeed = 98.6; // ~355 KM/H base hypercar pace to duel 350 KM/H AI rivals
+  private readonly maxBoostForwardSpeed = 125.0; // ~450 KM/H Speed Booster top speed
   private readonly maxReverseSpeed = 21.5; // ~77 KM/H
   private readonly accelRate = 38.5; // explosive hypercar launch & exit acceleration
+  private readonly boostAccelBonus = 24.5; // nitrous surge acceleration thrust
   private readonly brakeRate = 60.0; // razor threshold braking (slashed on oil/gravel)
   private readonly reverseAccelRate = 19.0;
   private readonly coastDrag = 5.6;
@@ -74,6 +79,9 @@ export class ArcadeCarPhysics {
       onSlipSurface: false,
       onRoughSurface: false,
       sharpTurnCue: null,
+      boostCharge: 100,
+      isBoosting: false,
+      onBoostPad: false,
     };
 
     this.resetToStartGrid();
@@ -101,6 +109,11 @@ export class ArcadeCarPhysics {
     this.state.onSlipSurface = false;
     this.state.onRoughSurface = false;
     this.state.sharpTurnCue = null;
+    this.state.boostCharge = 100;
+    this.state.isBoosting = false;
+    this.state.onBoostPad = false;
+    this.boostPadTimer = 0;
+    this.wasOnBoostPad = false;
 
     const proj = this.track.projectPoint(start.position.x, start.position.z);
     this.lastSampleIndex = proj.sampleIndex;
@@ -152,6 +165,8 @@ export class ArcadeCarPhysics {
     this.state.wallHitIntensity = 0;
     this.state.isHandbraking = false;
     this.state.isReversing = false;
+    this.state.isBoosting = false;
+    this.boostPadTimer = 0;
 
     if (Math.abs(this.state.forwardSpeed) <= 0.35 && Math.abs(this.state.lateralSpeed) <= 0.35) {
       this.state.forwardSpeed = 0;
@@ -198,11 +213,13 @@ export class ArcadeCarPhysics {
       raceFinished: false,
       newLapNumber: this.currentLap,
       completedLapTimeMs: null,
+      hitBoostPad: false,
     };
 
     if (!isRacing) {
       // Decay visual states smoothly when not actively racing
       this.state.wallHitIntensity = 0;
+      this.state.isBoosting = false;
       return events;
     }
 
@@ -210,7 +227,7 @@ export class ArcadeCarPhysics {
     this.raceTimeMs += clampedDt * 1000;
     this.currentLapTimeMs += clampedDt * 1000;
 
-    // 1. Longitudinal acceleration / braking / reverse (supports digital keys + analog triggers)
+    // 1. Longitudinal acceleration / braking / reverse + Speed Booster (NOS + Boost Pads)
     const prevForward = this.state.forwardSpeed;
     let targetPitch = 0;
     this.state.isBraking = false;
@@ -226,25 +243,50 @@ export class ArcadeCarPhysics {
       THREE.MathUtils.clamp(input.brakeAxis ?? 0, 0, 1),
     );
 
+    // Update Speed Booster charge & active flag
+    if (this.boostPadTimer > 0) {
+      this.boostPadTimer = Math.max(0, this.boostPadTimer - clampedDt);
+    }
+    let charge = this.state.boostCharge ?? 100;
+    const padBoostActive = this.boostPadTimer > 0 && brakeStrength <= 0.15;
+    const manualBoostActive =
+      input.boost && charge > 1.2 && brakeStrength <= 0.1 && this.state.forwardSpeed > -1.0;
+    const isBoosting = padBoostActive || manualBoostActive;
+    this.state.isBoosting = isBoosting;
+
+    if (manualBoostActive && !padBoostActive) {
+      charge = Math.max(0, charge - 28.0 * clampedDt);
+    } else if (!manualBoostActive) {
+      // Passive driving recharge + generous drift recharge bonus
+      const driveRecharge = this.state.forwardSpeed > 6 ? 7.5 : 2.5;
+      const driftBonus = this.state.driftIntensity > 0.25 ? 14.0 * this.state.driftIntensity : 0;
+      charge = Math.min(100, charge + (driveRecharge + driftBonus) * clampedDt);
+    }
+    this.state.boostCharge = charge;
+
     const onSlip = Boolean(this.state.onSlipSurface);
     const onRough = Boolean(this.state.onRoughSurface);
     const brakeGripScale = onSlip ? 0.32 : onRough ? 0.62 : 1.0;
+    const effectiveMaxSpeed = isBoosting ? this.maxBoostForwardSpeed : this.maxForwardSpeed;
 
-    if (throttleStrength > 0.04 && brakeStrength <= 0.1) {
+    if ((throttleStrength > 0.04 || isBoosting) && brakeStrength <= 0.1) {
       if (this.state.forwardSpeed < -0.5) {
         this.state.forwardSpeed = Math.min(
           0,
-          this.state.forwardSpeed + this.brakeRate * brakeGripScale * throttleStrength * clampedDt,
+          this.state.forwardSpeed +
+            this.brakeRate * brakeGripScale * Math.max(throttleStrength, 1) * clampedDt,
         );
         this.state.isBraking = true;
         targetPitch = 0.025;
       } else {
-        const speedRatio = Math.max(0, this.state.forwardSpeed / this.maxForwardSpeed);
-        const torqueCurve = 1.0 - 0.56 * speedRatio * speedRatio;
-        const accelScale = onSlip ? 0.48 : onRough ? 0.46 : 1.0;
+        const activeThrottle = isBoosting ? 1.0 : throttleStrength;
+        const speedRatio = Math.max(0, this.state.forwardSpeed / effectiveMaxSpeed);
+        const torqueCurve = 1.0 - 0.52 * speedRatio * speedRatio;
+        const accelScale = onSlip ? 0.52 : onRough ? 0.52 : 1.0;
+        const boostThrust = isBoosting ? this.boostAccelBonus * (1.0 - 0.35 * speedRatio) : 0;
         this.state.forwardSpeed +=
-          this.accelRate * accelScale * throttleStrength * torqueCurve * clampedDt;
-        targetPitch = -0.028 * throttleStrength * (1 - speedRatio * 0.5);
+          (this.accelRate * accelScale * activeThrottle * torqueCurve + boostThrust) * clampedDt;
+        targetPitch = (isBoosting ? -0.044 : -0.028 * activeThrottle) * (1 - speedRatio * 0.45);
       }
     } else if (brakeStrength > 0.04) {
       if (this.state.forwardSpeed > 0.6) {
@@ -279,11 +321,19 @@ export class ArcadeCarPhysics {
       targetPitch = 0.034;
     }
 
-    // Clamp top forward & reverse speeds
+    // Smoothly bleed excess speed back to base maxForwardSpeed when Speed Booster ends
+    if (!isBoosting && this.state.forwardSpeed > this.maxForwardSpeed) {
+      this.state.forwardSpeed = Math.max(
+        this.maxForwardSpeed,
+        this.state.forwardSpeed - 18.5 * clampedDt,
+      );
+    }
+
+    // Clamp top forward (up to 450 KM/H boosted) & reverse speeds
     this.state.forwardSpeed = THREE.MathUtils.clamp(
       this.state.forwardSpeed,
       -this.maxReverseSpeed,
-      this.maxForwardSpeed,
+      this.maxBoostForwardSpeed,
     );
 
     // 2. Smooth speed-sensitive steering (supports digital keys + analog wheel/joystick/tilt/gamepad)
@@ -393,6 +443,21 @@ export class ArcadeCarPhysics {
       this.state.position.z,
       proj.t,
     );
+
+    // Detect glowing cyan on-track Speed Booster Pads (instant refill + free 1.35s surge!)
+    const onPad = this.track.isOnBoostPad(this.state.position.x, this.state.position.z, proj.t);
+    this.state.onBoostPad = onPad;
+    if (onPad && !this.wasOnBoostPad) {
+      this.boostPadTimer = Math.max(this.boostPadTimer, 1.35);
+      this.state.boostCharge = Math.min(100, (this.state.boostCharge ?? 0) + 35);
+      this.state.forwardSpeed = Math.min(
+        this.maxBoostForwardSpeed,
+        Math.max(this.state.forwardSpeed + 14.0, 58.0),
+      );
+      this.state.isBoosting = true;
+      events.hitBoostPad = true;
+    }
+    this.wasOnBoostPad = onPad;
 
     // Speed-sapping gravel trap heavy drag + suspension jolt
     if (this.state.onRoughSurface && speedAbs > 10) {
@@ -581,7 +646,7 @@ export class ArcadeCarPhysics {
       return { gear: 'N', rpmNormalized: 0.14 };
     }
 
-    const gearBounds = [0, 66, 124, 182, 240, 298, 360];
+    const gearBounds = [0, 66, 126, 188, 250, 315, 455];
     let gearIdx = 1;
     for (let i = 1; i < gearBounds.length; i++) {
       if (kmh <= gearBounds[i] || i === gearBounds.length - 1) {

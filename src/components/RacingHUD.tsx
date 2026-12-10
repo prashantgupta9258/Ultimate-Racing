@@ -9,6 +9,7 @@ import {
   RotateCcw,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import type { MinimapData, RaceTelemetry, VirtualInputState } from '../game/types';
 import { CONTROLLER_MODE_OPTIONS } from '../game/carCustomization';
@@ -424,9 +425,19 @@ export function RacingHUD({
       {touchButtonsVisible ? (
         <div className="flex items-end justify-center pb-2">
           {telemetry.controllerMode !== 'auto_accelerate_tilt' && (
-            <div className="bg-[#0b0e14]/86 border border-white/14 rounded-lg px-4 py-2 flex items-center gap-3.5">
+            <div
+              className={`bg-[#0b0e14]/86 border rounded-lg px-3.5 py-2 flex items-center gap-3 ${
+                telemetry.isBoosting
+                  ? 'border-sky-400/75 shadow-[0_0_16px_rgba(56,189,248,0.35)]'
+                  : 'border-white/14'
+              }`}
+            >
               <div className="flex items-baseline gap-1.5">
-                <span className="font-telemetry font-bold text-2xl sm:text-3xl leading-none text-white">
+                <span
+                  className={`font-telemetry font-bold text-2xl sm:text-3xl leading-none ${
+                    telemetry.isBoosting ? 'text-sky-300' : 'text-white'
+                  }`}
+                >
                   {telemetry.speedKmh}
                 </span>
                 <span className="text-[10px] font-semibold tracking-wider text-slate-400">
@@ -434,11 +445,29 @@ export function RacingHUD({
                 </span>
               </div>
               <div className="w-px h-6 bg-white/12" aria-hidden="true" />
-              <div className="flex items-center gap-1.5 text-xs">
+              <div className="flex items-center gap-1 text-xs">
                 <span className="text-slate-400 text-[10px]">G</span>
                 <span className="font-telemetry font-bold text-sm text-amber-400">
                   {telemetry.gear}
                 </span>
+              </div>
+              <div className="w-px h-6 bg-white/12" aria-hidden="true" />
+              <div className="flex flex-col gap-1 min-w-[64px]">
+                <div className="flex items-center justify-between gap-1 text-[9px] font-semibold tracking-wider">
+                  <span className="inline-flex items-center gap-0.5 text-sky-400">
+                    <Zap className="w-2.5 h-2.5" />
+                    NOS
+                  </span>
+                  <span className="font-telemetry text-slate-200">{telemetry.boostCharge}%</span>
+                </div>
+                <div className="w-full h-1.5 bg-white/12 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-[width] duration-75 ${
+                      telemetry.isBoosting ? 'bg-sky-300' : 'bg-sky-500'
+                    }`}
+                    style={{ width: `${Math.max(0, Math.min(100, telemetry.boostCharge))}%` }}
+                  />
+                </div>
               </div>
             </div>
           )}
@@ -458,7 +487,7 @@ export function RacingHUD({
               </button>
 
               {showControls && (
-                <div className="mt-1.5 bg-[#0b0e14]/86 border border-white/14 rounded-lg px-3.5 py-2 text-[11px] text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1 max-w-[460px]">
+                <div className="mt-1.5 bg-[#0b0e14]/86 border border-white/14 rounded-lg px-3.5 py-2 text-[11px] text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1 max-w-[540px]">
                   <span>
                     <strong className="font-telemetry text-amber-300">W/↑</strong> Accel
                   </span>
@@ -469,6 +498,10 @@ export function RacingHUD({
                   <span aria-hidden="true" className="text-slate-600">·</span>
                   <span>
                     <strong className="font-telemetry text-amber-300">A/D</strong> Steer
+                  </span>
+                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <span>
+                    <strong className="font-telemetry text-sky-300">Shift</strong> Boost
                   </span>
                   <span aria-hidden="true" className="text-slate-600">·</span>
                   <span>
@@ -487,8 +520,14 @@ export function RacingHUD({
             </div>
           </div>
 
-          {/* Bottom-Right: Digital Speedometer (KM/H), Gear & Curved Tachometer */}
-          <div className="bg-[#0b0e14]/88 border border-white/14 rounded-lg px-4 py-3 sm:px-5 sm:py-3.5 min-w-[172px] sm:min-w-[204px] flex flex-col items-center">
+          {/* Bottom-Right: Digital Speedometer (KM/H), Gear, Curved Tachometer & Speed Booster Bar */}
+          <div
+            className={`bg-[#0b0e14]/88 border rounded-lg px-4 py-3 sm:px-5 sm:py-3.5 min-w-[178px] sm:min-w-[210px] flex flex-col items-center ${
+              telemetry.isBoosting
+                ? 'border-sky-400/70 shadow-[0_0_20px_rgba(56,189,248,0.28)]'
+                : 'border-white/14'
+            }`}
+          >
             <div className="relative w-[132px] sm:w-[144px] h-[76px] sm:h-[84px] flex items-end justify-center">
               <svg
                 width="144"
@@ -507,7 +546,7 @@ export function RacingHUD({
                 <path
                   d="M 16 74 A 56 56 0 0 1 128 74"
                   fill="none"
-                  stroke={rpmStrokeColor}
+                  stroke={telemetry.isBoosting ? '#38bdf8' : rpmStrokeColor}
                   strokeWidth="9"
                   strokeLinecap="round"
                   strokeDasharray={arcCircumference}
@@ -516,7 +555,11 @@ export function RacingHUD({
               </svg>
 
               <div className="relative text-center pb-0.5">
-                <div className="font-telemetry font-bold text-3xl sm:text-4xl leading-none tracking-tight text-white">
+                <div
+                  className={`font-telemetry font-bold text-3xl sm:text-4xl leading-none tracking-tight ${
+                    telemetry.isBoosting ? 'text-sky-300' : 'text-white'
+                  }`}
+                >
                   {telemetry.speedKmh}
                 </div>
                 <div className="text-[10px] sm:text-[11px] font-semibold tracking-widest text-slate-400 mt-1">
@@ -534,13 +577,39 @@ export function RacingHUD({
               </div>
 
               <div className="flex items-center gap-2 text-[11px] font-semibold">
-                {telemetry.isHandbraking ? (
+                {telemetry.isBoosting ? (
+                  <span className="text-sky-300 inline-flex items-center gap-1">
+                    <Zap className="w-3 h-3" />
+                    BOOST
+                  </span>
+                ) : telemetry.isHandbraking ? (
                   <span className="text-amber-400">HANDBRAKE</span>
                 ) : telemetry.isBraking ? (
                   <span className="text-red-400">BRAKE</span>
                 ) : (
                   <span className="text-slate-400">RPM {Math.round(rpmClamped * 9000)}</span>
                 )}
+              </div>
+            </div>
+
+            {/* Speed Booster Charge Bar */}
+            <div className="w-full mt-2 pt-1.5 border-t border-white/10">
+              <div className="flex items-center justify-between text-[10px] font-semibold tracking-wider mb-1">
+                <span className="inline-flex items-center gap-1 text-sky-400">
+                  <Zap className="w-3 h-3" />
+                  SPEED BOOSTER
+                </span>
+                <span className="font-telemetry text-slate-200">{telemetry.boostCharge}%</span>
+              </div>
+              <div className="w-full h-2 bg-white/12 rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-[width] duration-75 ${
+                    telemetry.isBoosting
+                      ? 'bg-gradient-to-r from-sky-400 to-cyan-200'
+                      : 'bg-sky-500'
+                  }`}
+                  style={{ width: `${Math.max(0, Math.min(100, telemetry.boostCharge))}%` }}
+                />
               </div>
             </div>
           </div>
@@ -552,6 +621,8 @@ export function RacingHUD({
         <TouchControllerOverlay
           controllerMode={telemetry.controllerMode}
           gamepadName={telemetry.gamepadName}
+          boostCharge={telemetry.boostCharge}
+          isBoosting={telemetry.isBoosting}
           onVirtualInput={onVirtualInput}
           onClearInput={onClearVirtualInput}
           onOpenControllerPicker={onOpenControllerPicker}

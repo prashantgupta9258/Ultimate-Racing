@@ -85,6 +85,8 @@ export class RacingCameraSystem {
   private currentLookTarget = new THREE.Vector3();
   private smoothedYaw = Math.PI;
   private initialized = false;
+  private boostBlend = 0;
+  private boostShakePhase = 0;
 
   // 3D Garage showroom camera state
   private garageCurrentAngle = 0.64;
@@ -199,7 +201,18 @@ export class RacingCameraSystem {
     }
 
     const preset = CAMERA_PRESETS[this.mode];
-    const speedNorm = THREE.MathUtils.clamp(car.speedKmh / 260, 0, 1);
+    const speedNorm = THREE.MathUtils.clamp(car.speedKmh / 320, 0, 1);
+
+    // Smooth Speed Booster cinematic punch (wider FOV + slight pullback + micro tremor)
+    const targetBoost = car.isBoosting ? 1 : 0;
+    this.boostBlend = THREE.MathUtils.lerp(
+      this.boostBlend,
+      targetBoost,
+      1 - Math.exp(-(targetBoost > 0 ? 7.5 : 4.2) * clampedDt),
+    );
+    if (this.boostBlend > 0.02) {
+      this.boostShakePhase += clampedDt * 58;
+    }
 
     const yawDiff = Math.atan2(
       Math.sin(car.yaw - this.smoothedYaw),
@@ -215,13 +228,19 @@ export class RacingCameraSystem {
     this._right.set(-cosY, 0, sinY);
 
     const cornerLookShift = preset.rigidAttach ? 0 : -car.steerAngle * 1.45;
-    const speedPullback = preset.rigidAttach ? 0 : speedNorm * 0.9;
+    const speedPullback = preset.rigidAttach ? 0 : speedNorm * 0.9 + this.boostBlend * 0.92;
 
     this._desiredPos
       .copy(car.position)
       .addScaledVector(this._fwd, -(preset.distanceBack + speedPullback))
       .addScaledVector(this._right, cornerLookShift * 0.35);
-    this._desiredPos.y = car.position.y + preset.height;
+    this._desiredPos.y = car.position.y + preset.height - this.boostBlend * 0.14;
+
+    if (this.boostBlend > 0.04) {
+      const shakeMag = this.boostBlend * (preset.rigidAttach ? 0.014 : 0.032);
+      this._desiredPos.x += Math.sin(this.boostShakePhase) * shakeMag;
+      this._desiredPos.y += Math.cos(this.boostShakePhase * 1.37) * shakeMag * 0.65;
+    }
 
     this._desiredLook
       .copy(car.position)
@@ -239,12 +258,12 @@ export class RacingCameraSystem {
       this.currentLookTarget.lerp(this._desiredLook, lookAlpha);
     }
 
-    const targetFov = preset.baseFov + speedNorm * preset.maxFovBoost;
+    const targetFov = preset.baseFov + speedNorm * preset.maxFovBoost + this.boostBlend * 10.5;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov = THREE.MathUtils.lerp(
         this.camera.fov,
         targetFov,
-        1 - Math.exp(-6.0 * clampedDt),
+        1 - Math.exp(-6.5 * clampedDt),
       );
       this.camera.updateProjectionMatrix();
     }

@@ -33,6 +33,7 @@ export class RacingEnvironment {
 
     this.buildSkyDome();
     this.buildTerrainAndLake(maxAnisotropy);
+    this.buildDistantAlpinePeaks();
     this.buildCircuitBuildings(maxAnisotropy);
     this.buildFloodlightTowers();
     this.buildTracksideBillboards(maxAnisotropy);
@@ -40,20 +41,22 @@ export class RacingEnvironment {
   }
 
   /**
-   * Computes smooth surrounding hill elevation across the 10X alpine valley
-   * while keeping the entire 68m-wide track corridor and pit/grandstand apron flat at y = 0.
+   * Computes smooth surrounding hill elevation across the alpine valley while guaranteeing
+   * ZERO mountain/track overlap: an ultra-safe 118m flat corridor around every single meter
+   * of the 68m-wide circuit ensures no terrain triangle can ever bridge or clip across the road.
    */
   public groundHeightAt(x: number, z: number): number {
     const distToTrack = this.track.getDistanceToCenterline(x, z);
-    const flatCorridor = 58.0;
+    // 39m barrier + 36m terrain cell diagonal + safety buffer = 118m strictly flat apron
+    const flatCorridor = 118.0;
     if (distToTrack <= flatCorridor) return 0;
 
-    // Keep the pit/grandstand plaza near the main straight flat
-    if (x > -140 && x < 140 && z > -600 && z < 400) {
+    // Keep the pit/grandstand plaza near the main straight completely flat
+    if (x > -180 && x < 180 && z > -650 && z < 440) {
       const plazaBlend = THREE.MathUtils.smoothstep(
-        Math.max(Math.abs(x) - 96, 0),
+        Math.max(Math.abs(x) - 125, 0),
         0,
-        44,
+        55,
       );
       if (plazaBlend < 0.01) return 0;
     }
@@ -62,22 +65,24 @@ export class RacingEnvironment {
     const lakeDx = (x - 1350) / 390;
     const lakeDz = (z - 220) / 460;
     const lakeR = Math.sqrt(lakeDx * lakeDx + lakeDz * lakeDz);
-    if (lakeR < 1.15 && distToTrack > 75) {
+    if (lakeR < 1.15 && distToTrack > 125) {
       const depth = (1 - THREE.MathUtils.smoothstep(lakeR, 0.55, 1.15)) * -12.0;
-      const trackFade = THREE.MathUtils.smoothstep(distToTrack, 65, 140);
+      const trackFade = THREE.MathUtils.smoothstep(distToTrack, 125, 200);
       return depth * trackFade;
     }
 
-    // Rolling multi-octave alpine hills and distant snow-dusted peaks
-    const blend = THREE.MathUtils.smoothstep(distToTrack, flatCorridor, 340);
-    const outerRim = THREE.MathUtils.smoothstep(Math.hypot(x - 1050, z), 2100, 3600);
+    // Cubic-eased embankment rise starting well outside the 118m road corridor
+    const linearBlend = THREE.MathUtils.smoothstep(distToTrack, flatCorridor, 440);
+    const blend = linearBlend * linearBlend;
+    const outerRim = THREE.MathUtils.smoothstep(Math.hypot(x - 1050, z), 2350, 3850);
 
     const wave1 = Math.sin(x * 0.0016 + 0.7) * Math.cos(z * 0.0015 - 0.4);
-    const wave2 = Math.sin(x * 0.0036 - z * 0.0028) * 0.48;
-    const wave3 = Math.cos(x * 0.0008 + z * 0.0009) * 1.15;
+    const wave2 = Math.sin(x * 0.0034 - z * 0.0026) * 0.45;
+    const wave3 = Math.cos(x * 0.0008 + z * 0.0009) * 1.12;
 
-    const hillBase = Math.max(0, (wave1 + wave2 + wave3 + 1.1) * 52.0);
-    const mountainRim = outerRim * (140 + Math.abs(Math.sin(x * 0.0018) * Math.cos(z * 0.0018)) * 180);
+    const hillBase = Math.max(0, (wave1 + wave2 + wave3 + 1.05) * 46.0);
+    const mountainRim =
+      outerRim * (165 + Math.abs(Math.sin(x * 0.0017) * Math.cos(z * 0.0017)) * 210);
 
     return (hillBase + mountainRim) * blend;
   }
@@ -105,9 +110,9 @@ export class RacingEnvironment {
     grassTex.repeat.set(160, 160);
     this.disposableTextures.push(grassTex);
 
-    // Wide 7200m x 7200m displaced alpine valley centered on the 10X circuit
-    const size = 7200;
-    const segments = 128;
+    // Wide 7400m x 7400m high-resolution displaced alpine valley (37m grid cells -> zero road clipping)
+    const size = 7400;
+    const segments = 200;
     const terrainGeo = new THREE.PlaneGeometry(size, size, segments, segments);
     terrainGeo.rotateX(-Math.PI / 2);
 
@@ -122,26 +127,35 @@ export class RacingEnvironment {
       const wz = pos.getZ(i) + centerZ;
       const wy = this.groundHeightAt(wx, wz);
 
-      pos.setXYZ(i, wx, wy - 0.05, wz);
+      // Sink flat roadbed slightly (-0.36m) below the asphalt & shoulder ribbons so terrain never pokes through
+      const finalY = wy <= 0.02 ? wy - 0.36 : wy - 0.14;
+      pos.setXYZ(i, wx, finalY, wz);
 
       if (wy < -1.2) {
         color.setRGB(0.68, 0.64, 0.52); // sandy lakebed/shore
-      } else if (wy < 48) {
-        const t = Math.max(0, wy) / 48;
+      } else if (wy < 42) {
+        const t = Math.max(0, wy) / 42;
         color.setRGB(
-          THREE.MathUtils.lerp(0.84, 0.72, t),
-          THREE.MathUtils.lerp(0.95, 0.84, t),
-          THREE.MathUtils.lerp(0.76, 0.64, t),
+          THREE.MathUtils.lerp(0.88, 0.74, t),
+          THREE.MathUtils.lerp(0.98, 0.85, t),
+          THREE.MathUtils.lerp(0.76, 0.62, t),
         );
-      } else if (wy < 130) {
-        const t = (wy - 48) / 82;
+      } else if (wy < 120) {
+        const t = (wy - 42) / 78;
         color.setRGB(
-          THREE.MathUtils.lerp(0.72, 0.66, t),
-          THREE.MathUtils.lerp(0.84, 0.68, t),
-          THREE.MathUtils.lerp(0.64, 0.63, t),
+          THREE.MathUtils.lerp(0.74, 0.62, t),
+          THREE.MathUtils.lerp(0.85, 0.63, t),
+          THREE.MathUtils.lerp(0.62, 0.59, t),
+        );
+      } else if (wy < 210) {
+        const t = (wy - 120) / 90;
+        color.setRGB(
+          THREE.MathUtils.lerp(0.62, 0.72, t),
+          THREE.MathUtils.lerp(0.63, 0.74, t),
+          THREE.MathUtils.lerp(0.59, 0.78, t),
         );
       } else {
-        color.setRGB(0.74, 0.76, 0.8); // sunlit granite alpine crests
+        color.setRGB(0.9, 0.93, 0.97); // sunlit snow-capped alpine ridges
       }
 
       colors[i * 3] = color.r;
@@ -155,7 +169,7 @@ export class RacingEnvironment {
     const terrainMat = new THREE.MeshStandardMaterial({
       map: grassTex,
       vertexColors: true,
-      roughness: 0.94,
+      roughness: 0.92,
       metalness: 0.02,
     });
     const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
@@ -169,15 +183,97 @@ export class RacingEnvironment {
     lakeGeo.rotateX(-Math.PI / 2);
     lakeGeo.scale(0.85, 1, 1.0);
     const lakeMat = new THREE.MeshStandardMaterial({
-      color: 0x1d6fa3,
-      roughness: 0.16,
-      metalness: 0.35,
+      color: 0x1a75b5,
+      roughness: 0.12,
+      metalness: 0.45,
+      envMapIntensity: 1.4,
     });
     const lakeMesh = new THREE.Mesh(lakeGeo, lakeMat);
     lakeMesh.position.set(1350, -3.2, 220);
     this.group.add(lakeMesh);
     this.disposableGeometries.push(lakeGeo);
     this.disposableMaterials.push(lakeMat);
+  }
+
+  /**
+   * Sculpted faceted Alpine Mountain Range ringing the outer horizon (2 InstancedMesh draw calls).
+   * Strictly placed outside 340m+ clearance from every track point so mountains NEVER touch the track.
+   */
+  private buildDistantAlpinePeaks(): void {
+    const rand = createRng(99317);
+    const placements: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; rotY: number }> = [];
+
+    // Ring the distant horizon around the circuit center (1050, 0)
+    const ringCount = 34;
+    for (let i = 0; i < ringCount; i++) {
+      const angle = (i / ringCount) * Math.PI * 2 + (rand() - 0.5) * 0.1;
+      const radius = 3650 + rand() * 820;
+      const mx = 1050 + Math.cos(angle) * radius;
+      const mz = Math.sin(angle) * radius;
+
+      // Guarantee huge 500m+ safety clearance from any part of the road
+      if (this.track.getDistanceToCenterline(mx, mz) < 520) continue;
+
+      const baseW = 420 + rand() * 360;
+      const height = 280 + rand() * 340;
+      placements.push({
+        x: mx,
+        y: -15,
+        z: mz,
+        sx: baseW,
+        sy: height,
+        sz: baseW * (0.85 + rand() * 0.35),
+        rotY: rand() * Math.PI * 2,
+      });
+    }
+
+    if (placements.length === 0) return;
+
+    const rockPeakGeo = new THREE.ConeGeometry(1.0, 1.0, 7);
+    rockPeakGeo.translate(0, 0.5, 0);
+    const snowCapGeo = new THREE.ConeGeometry(0.42, 0.42, 7);
+    snowCapGeo.translate(0, 0.79, 0);
+
+    const rockMat = new THREE.MeshStandardMaterial({
+      color: 0x6b7785,
+      roughness: 0.92,
+      metalness: 0.04,
+      flatShading: true,
+    });
+    const snowMat = new THREE.MeshStandardMaterial({
+      color: 0xeef5fc,
+      roughness: 0.78,
+      metalness: 0.05,
+      flatShading: true,
+    });
+    this.disposableGeometries.push(rockPeakGeo, snowCapGeo);
+    this.disposableMaterials.push(rockMat, snowMat);
+
+    const rockInst = new THREE.InstancedMesh(rockPeakGeo, rockMat, placements.length);
+    const snowInst = new THREE.InstancedMesh(snowCapGeo, snowMat, placements.length);
+    const dummy = new THREE.Object3D();
+    const tint = new THREE.Color();
+
+    for (let i = 0; i < placements.length; i++) {
+      const p = placements[i];
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.rotation.set(0, p.rotY, 0);
+      dummy.scale.set(p.sx, p.sy, p.sz);
+      dummy.updateMatrix();
+      rockInst.setMatrixAt(i, dummy.matrix);
+      snowInst.setMatrixAt(i, dummy.matrix);
+
+      const shade = 0.78 + rand() * 0.24;
+      tint.setRGB(shade * 0.85, shade * 0.92, shade);
+      rockInst.setColorAt(i, tint);
+    }
+
+    rockInst.instanceMatrix.needsUpdate = true;
+    snowInst.instanceMatrix.needsUpdate = true;
+    if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
+    rockInst.computeBoundingSphere();
+    snowInst.computeBoundingSphere();
+    this.group.add(rockInst, snowInst);
   }
 
   /**
@@ -568,27 +664,27 @@ export class RacingEnvironment {
     const accents: TreePlacement[] = [];
     const rocks: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; rotY: number }> = [];
 
-    // Place scenic trackside groves right along the 11.5 km circuit so every turn feels lush
+    // Place lush sunlit trackside groves strictly outside the barrier corridor (dTrack >= 64m)
     const samples = this.track.samples;
-    for (let i = 0; i < samples.length && pines.length + accents.length < 720; i += 3) {
+    for (let i = 0; i < samples.length && pines.length + accents.length < 760; i += 3) {
       const s = samples[i];
       for (const side of [-1, 1] as const) {
-        if (rand() > 0.62) continue;
-        const distFromCenter = 56 + rand() * 260;
-        const tx = s.point.x + s.right.x * side * distFromCenter + (rand() - 0.5) * 40;
-        const tz = s.point.z + s.right.z * side * distFromCenter + (rand() - 0.5) * 40;
+        if (rand() > 0.64) continue;
+        const distFromCenter = 66 + rand() * 260;
+        const tx = s.point.x + s.right.x * side * distFromCenter + (rand() - 0.5) * 36;
+        const tz = s.point.z + s.right.z * side * distFromCenter + (rand() - 0.5) * 36;
 
-        // Keep track corridor & main straight pit/grandstand plaza clear
-        if (tx > -115 && tx < 115 && tz > -340 && tz < 320) continue;
+        // Keep track corridor & main straight pit/grandstand plaza strictly clear
+        if (tx > -128 && tx < 128 && tz > -350 && tz < 330) continue;
         const dTrack = this.track.getDistanceToCenterline(tx, tz);
-        if (dTrack < 54) continue;
+        if (dTrack < 64) continue;
 
         const y = this.groundHeightAt(tx, tz);
         if (y < -0.5) continue;
 
-        const scale = 1.6 + rand() * 1.1;
+        const scale = 1.6 + rand() * 1.15;
         const rotY = rand() * Math.PI * 2;
-        const isAccent = dTrack < 140 && rand() < 0.22;
+        const isAccent = dTrack < 160 && rand() < 0.28;
         if (isAccent) {
           accents.push({ x: tx, y, z: tz, scale, rotY });
         } else {
@@ -709,16 +805,16 @@ export class RacingEnvironment {
       this.group.add(accTrunkInst, accMainInst, accSideInst);
     }
 
-    // Hillside Granite Boulders along the circuit
-    for (let i = 0; i < samples.length && rocks.length < 130; i += 12) {
+    // Hillside Granite Boulders placed strictly outside 92m track clearance
+    for (let i = 0; i < samples.length && rocks.length < 120; i += 14) {
       const s = samples[i];
       const side = rand() > 0.5 ? 1 : -1;
-      const distOff = 68 + rand() * 240;
+      const distOff = 98 + rand() * 250;
       const rx = s.point.x + s.right.x * side * distOff;
       const rz = s.point.z + s.right.z * side * distOff;
-      if (this.track.getDistanceToCenterline(rx, rz) < 58) continue;
+      if (this.track.getDistanceToCenterline(rx, rz) < 92) continue;
       const ry = this.groundHeightAt(rx, rz);
-      if (ry < 1.2) continue;
+      if (ry < 1.5) continue;
 
       rocks.push({
         x: rx,

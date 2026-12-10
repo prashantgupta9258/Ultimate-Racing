@@ -46,6 +46,8 @@ const INITIAL_TELEMETRY: RaceTelemetry = {
   cameraLabel: 'Chase Cam',
   isBraking: false,
   isHandbraking: false,
+  boostCharge: 100,
+  isBoosting: false,
   wrongWay: false,
   onSlipSurface: false,
   onRoughSurface: false,

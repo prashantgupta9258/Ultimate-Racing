@@ -19,6 +19,7 @@ export class RacingInputController {
     left: false,
     right: false,
     handbrake: false,
+    boost: false,
     steerAxis: 0,
     throttleAxis: 0,
     brakeAxis: 0,
@@ -36,6 +37,7 @@ export class RacingInputController {
     left: false,
     right: false,
     handbrake: false,
+    boost: false,
     steerAxis: 0,
   };
 
@@ -63,6 +65,7 @@ export class RacingInputController {
     if (partial.left !== undefined) this.virtualState.left = partial.left;
     if (partial.right !== undefined) this.virtualState.right = partial.right;
     if (partial.handbrake !== undefined) this.virtualState.handbrake = partial.handbrake;
+    if (partial.boost !== undefined) this.virtualState.boost = partial.boost;
     if (partial.steerAxis !== undefined) {
       this.virtualState.steerAxis = Math.max(-1, Math.min(1, partial.steerAxis));
     }
@@ -74,6 +77,7 @@ export class RacingInputController {
     this.virtualState.left = false;
     this.virtualState.right = false;
     this.virtualState.handbrake = false;
+    this.virtualState.boost = false;
     this.virtualState.steerAxis = 0;
   }
 
@@ -87,11 +91,17 @@ export class RacingInputController {
     const kbLeft = this.pressedCodes.has('KeyA') || this.pressedCodes.has('ArrowLeft');
     const kbRight = this.pressedCodes.has('KeyD') || this.pressedCodes.has('ArrowRight');
     const kbHandbrake = this.pressedCodes.has('Space');
+    const kbBoost =
+      this.pressedCodes.has('ShiftLeft') ||
+      this.pressedCodes.has('ShiftRight') ||
+      this.pressedCodes.has('KeyN') ||
+      this.pressedCodes.has('KeyE');
 
     let gpSteer = 0;
     let gpThrottle = 0;
     let gpBrake = 0;
     let gpHandbrake = false;
+    let gpBoost = false;
     let activeGamepadName: string | null = null;
 
     if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
@@ -137,6 +147,9 @@ export class RacingInputController {
         // B/Circle (index 1) or RB (index 5) for handbrake
         gpHandbrake = Boolean(pad.buttons[1]?.pressed || pad.buttons[5]?.pressed);
 
+        // LB/L1 (index 4) or L3 (index 10) for Speed Booster
+        gpBoost = Boolean(pad.buttons[4]?.pressed || pad.buttons[10]?.pressed);
+
         // Edge-triggered actions: Y/Triangle (3) camera, Select (8) reset, Start (9) pause
         const btnCam = Boolean(pad.buttons[3]?.pressed);
         const btnReset = Boolean(pad.buttons[8]?.pressed);
@@ -170,9 +183,11 @@ export class RacingInputController {
 
     const anyBrake = kbBrake || this.virtualState.brake || gpBrake > 0.08;
     const anyHandbrake = kbHandbrake || this.virtualState.handbrake || gpHandbrake;
+    const anyBoost = kbBoost || this.virtualState.boost || gpBoost;
 
     this.state.brake = anyBrake;
     this.state.handbrake = anyHandbrake;
+    this.state.boost = anyBoost;
     this.state.accelerate =
       kbAccel ||
       this.virtualState.accelerate ||

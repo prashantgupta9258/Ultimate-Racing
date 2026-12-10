@@ -36,6 +36,7 @@ export interface CarInputState {
   left: boolean;
   right: boolean;
   handbrake: boolean;
+  boost: boolean;
   /** Continuous steering axis: +1 = full left, -1 = full right */
   steerAxis?: number;
   /** Continuous throttle axis: 0..1 */
@@ -50,6 +51,7 @@ export interface VirtualInputState {
   left: boolean;
   right: boolean;
   handbrake: boolean;
+  boost: boolean;
   steerAxis: number; // +1 = left, -1 = right
 }
 
@@ -105,6 +107,9 @@ export interface CarPhysicsState {
   onSlipSurface?: boolean;
   onRoughSurface?: boolean;
   sharpTurnCue?: 'LEFT' | 'RIGHT' | null;
+  boostCharge?: number; // 0..100
+  isBoosting?: boolean;
+  onBoostPad?: boolean;
 }
 
 export interface TrackObstacle {
@@ -125,6 +130,8 @@ export interface TrackSlipZone {
   sinYaw: number;
   cosYaw: number;
 }
+
+export type TrackBoostPad = TrackSlipZone;
 
 export interface RacerStanding {
   id: string;
@@ -173,6 +180,8 @@ export interface RaceTelemetry {
   cameraLabel: string;
   isBraking: boolean;
   isHandbraking: boolean;
+  boostCharge: number; // 0..100
+  isBoosting: boolean;
   wrongWay: boolean;
   onSlipSurface: boolean;
   onRoughSurface: boolean;

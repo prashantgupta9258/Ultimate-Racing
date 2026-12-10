@@ -18,6 +18,11 @@ export class RacingAudioEngine {
   private aiEngineFilter: BiquadFilterNode | null = null;
   private aiEngineGain: GainNode | null = null;
 
+  private boostFilter: BiquadFilterNode | null = null;
+  private boostGain: GainNode | null = null;
+  private boostTurbineOsc: OscillatorNode | null = null;
+  private boostTurbineGain: GainNode | null = null;
+
   private muted = false;
   private masterVolume = 0.75; // 0..1 user preference
   private initialized = false;
@@ -135,6 +140,40 @@ export class RacingAudioEngine {
       this.aiEngineFilter = aiFilter;
       this.aiEngineGain = aiGain;
 
+      // Speed Booster / Nitrous Jet Whoosh + High-Tech Turbine Shimmer
+      const boostNoiseSrc = ctx.createBufferSource();
+      boostNoiseSrc.buffer = noiseBuf;
+      boostNoiseSrc.loop = true;
+
+      const boostFilter = ctx.createBiquadFilter();
+      boostFilter.type = 'bandpass';
+      boostFilter.frequency.value = 820;
+      boostFilter.Q.value = 1.6;
+
+      const boostGain = ctx.createGain();
+      boostGain.gain.value = 0;
+
+      boostNoiseSrc.connect(boostFilter);
+      boostFilter.connect(boostGain);
+      boostGain.connect(master);
+      boostNoiseSrc.start();
+
+      const boostTurbineOsc = ctx.createOscillator();
+      boostTurbineOsc.type = 'triangle';
+      boostTurbineOsc.frequency.value = 460;
+
+      const boostTurbineGain = ctx.createGain();
+      boostTurbineGain.gain.value = 0;
+
+      boostTurbineOsc.connect(boostTurbineGain);
+      boostTurbineGain.connect(master);
+      boostTurbineOsc.start();
+
+      this.boostFilter = boostFilter;
+      this.boostGain = boostGain;
+      this.boostTurbineOsc = boostTurbineOsc;
+      this.boostTurbineGain = boostTurbineGain;
+
       this.initialized = true;
     } catch {
       // Gracefully ignore if browser blocks AudioContext
@@ -167,6 +206,7 @@ export class RacingAudioEngine {
     active: boolean,
     nearestAiDistance = Infinity,
     nearestAiSpeedKmh = 0,
+    isBoosting = false,
   ): void {
     if (
       !this.initialized ||
@@ -188,18 +228,49 @@ export class RacingAudioEngine {
       if (this.aiEngineGain) {
         this.aiEngineGain.gain.setTargetAtTime(0.0, now, 0.08);
       }
+      if (this.boostGain) {
+        this.boostGain.gain.setTargetAtTime(0.0, now, 0.06);
+      }
+      if (this.boostTurbineGain) {
+        this.boostTurbineGain.gain.setTargetAtTime(0.0, now, 0.06);
+      }
       return;
     }
 
-    const baseFreq = 56 + rpmNormalized * 168;
+    const boostPitchFactor = isBoosting ? 1.18 : 1.0;
+    const baseFreq = (56 + rpmNormalized * 168) * boostPitchFactor;
     this.engineOsc1.frequency.setTargetAtTime(baseFreq, now, 0.035);
     this.engineOsc2.frequency.setTargetAtTime(baseFreq * 2.01, now, 0.035);
-    this.engineFilter.frequency.setTargetAtTime(240 + rpmNormalized * 1150, now, 0.04);
+    this.engineFilter.frequency.setTargetAtTime(
+      240 + rpmNormalized * 1150 + (isBoosting ? 420 : 0),
+      now,
+      0.04,
+    );
     this.engineGain.gain.setTargetAtTime(0.14 + rpmNormalized * 0.14, now, 0.05);
 
     const screechVol = Math.min(0.24, driftIntensity * 0.22);
     this.screechGain.gain.setTargetAtTime(screechVol, now, 0.04);
     this.screechFilter.frequency.setTargetAtTime(1250 + driftIntensity * 520, now, 0.05);
+
+    // Speed Booster jet whoosh + turbine spool
+    if (this.boostFilter && this.boostGain && this.boostTurbineOsc && this.boostTurbineGain) {
+      this.boostGain.gain.setTargetAtTime(isBoosting ? 0.22 : 0.0, now, isBoosting ? 0.04 : 0.1);
+      this.boostFilter.frequency.setTargetAtTime(
+        isBoosting ? 920 + rpmNormalized * 680 : 520,
+        now,
+        0.06,
+      );
+      this.boostTurbineGain.gain.setTargetAtTime(
+        isBoosting ? 0.075 : 0.0,
+        now,
+        isBoosting ? 0.05 : 0.1,
+      );
+      this.boostTurbineOsc.frequency.setTargetAtTime(
+        isBoosting ? 540 + rpmNormalized * 340 : 340,
+        now,
+        0.07,
+      );
+    }
 
     // Distance-attenuated proximity hum for nearest AI rival within 28m
     if (this.aiEngineOsc && this.aiEngineFilter && this.aiEngineGain) {
@@ -314,6 +385,23 @@ export class RacingAudioEngine {
     gain.connect(this.masterGain);
     osc.start(now);
     osc.stop(now + 0.18);
+  }
+
+  public playBoostPadChime(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(1180, now + 0.18);
+    gain.gain.setValueAtTime(0.24, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.26);
   }
 
   public dispose(): void {
