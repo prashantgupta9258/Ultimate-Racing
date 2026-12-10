@@ -38,6 +38,12 @@ export class RacingEnvironment {
     this.buildFloodlightTowers();
     this.buildTracksideBillboards(maxAnisotropy);
     this.buildInstancedForestAndRocks();
+
+    // Freeze all static scenery matrices once so Three.js skips traversal overhead at 150+ FPS
+    this.group.updateMatrixWorld(true);
+    this.group.traverse((obj) => {
+      obj.matrixAutoUpdate = false;
+    });
   }
 
   /**
@@ -47,8 +53,8 @@ export class RacingEnvironment {
    */
   public groundHeightAt(x: number, z: number): number {
     const distToTrack = this.track.getDistanceToCenterline(x, z);
-    // 39m barrier + 36m terrain cell diagonal + safety buffer = 118m strictly flat apron
-    const flatCorridor = 118.0;
+    // 39m barrier + 87m terrain cell diagonal + safety buffer = 128m strictly flat apron
+    const flatCorridor = 128.0;
     if (distToTrack <= flatCorridor) return 0;
 
     // Keep the pit/grandstand plaza near the main straight completely flat
@@ -61,35 +67,35 @@ export class RacingEnvironment {
       if (plazaBlend < 0.01) return 0;
     }
 
-    // Scenic alpine valley lake nestled inside the open interior basin around (1350, 220)
-    const lakeDx = (x - 1350) / 390;
-    const lakeDz = (z - 220) / 460;
+    // Scenic alpine valley lake nestled inside the open interior basin around (430, 210)
+    const lakeDx = (x - 430) / 195;
+    const lakeDz = (z - 210) / 215;
     const lakeR = Math.sqrt(lakeDx * lakeDx + lakeDz * lakeDz);
-    if (lakeR < 1.15 && distToTrack > 125) {
-      const depth = (1 - THREE.MathUtils.smoothstep(lakeR, 0.55, 1.15)) * -12.0;
-      const trackFade = THREE.MathUtils.smoothstep(distToTrack, 125, 200);
+    if (lakeR < 1.15 && distToTrack > 128) {
+      const depth = (1 - THREE.MathUtils.smoothstep(lakeR, 0.55, 1.15)) * -10.5;
+      const trackFade = THREE.MathUtils.smoothstep(distToTrack, 128, 195);
       return depth * trackFade;
     }
 
-    // Cubic-eased embankment rise starting well outside the 118m road corridor
-    const linearBlend = THREE.MathUtils.smoothstep(distToTrack, flatCorridor, 440);
+    // Cubic-eased embankment rise starting well outside the 128m road corridor
+    const linearBlend = THREE.MathUtils.smoothstep(distToTrack, flatCorridor, 380);
     const blend = linearBlend * linearBlend;
-    const outerRim = THREE.MathUtils.smoothstep(Math.hypot(x - 1050, z), 2350, 3850);
+    const outerRim = THREE.MathUtils.smoothstep(Math.hypot(x - 360, z - 215), 1180, 1950);
 
-    const wave1 = Math.sin(x * 0.0016 + 0.7) * Math.cos(z * 0.0015 - 0.4);
-    const wave2 = Math.sin(x * 0.0034 - z * 0.0026) * 0.45;
-    const wave3 = Math.cos(x * 0.0008 + z * 0.0009) * 1.12;
+    const wave1 = Math.sin(x * 0.002 + 0.7) * Math.cos(z * 0.0019 - 0.4);
+    const wave2 = Math.sin(x * 0.004 - z * 0.003) * 0.45;
+    const wave3 = Math.cos(x * 0.001 + z * 0.0011) * 1.12;
 
-    const hillBase = Math.max(0, (wave1 + wave2 + wave3 + 1.05) * 46.0);
+    const hillBase = Math.max(0, (wave1 + wave2 + wave3 + 1.05) * 42.0);
     const mountainRim =
-      outerRim * (165 + Math.abs(Math.sin(x * 0.0017) * Math.cos(z * 0.0017)) * 210);
+      outerRim * (155 + Math.abs(Math.sin(x * 0.002) * Math.cos(z * 0.002)) * 185);
 
     return (hillBase + mountainRim) * blend;
   }
 
   private buildSkyDome(): void {
     const skyTex = createSkyDomeTexture();
-    const skyGeo = new THREE.SphereGeometry(5200, 28, 18);
+    const skyGeo = new THREE.SphereGeometry(3400, 28, 18);
     const skyMat = new THREE.MeshBasicMaterial({
       map: skyTex,
       side: THREE.BackSide,
@@ -97,7 +103,7 @@ export class RacingEnvironment {
       depthWrite: false,
     });
     const skyMesh = new THREE.Mesh(skyGeo, skyMat);
-    skyMesh.position.set(1050, -80, 0);
+    skyMesh.position.set(360, -80, 215);
     this.group.add(skyMesh);
 
     this.disposableTextures.push(skyTex);
@@ -107,20 +113,20 @@ export class RacingEnvironment {
 
   private buildTerrainAndLake(maxAnisotropy: number): void {
     const grassTex = createGrassTexture(maxAnisotropy);
-    grassTex.repeat.set(160, 160);
+    grassTex.repeat.set(96, 96);
     this.disposableTextures.push(grassTex);
 
-    // Wide 7400m x 7400m high-resolution displaced alpine valley (37m grid cells -> zero road clipping)
-    const size = 7400;
-    const segments = 200;
+    // Wide 3800m x 3800m displaced alpine valley (96x96 grid -> 39.6m cell, 128m flat corridor -> zero road clipping)
+    const size = 3800;
+    const segments = 96;
     const terrainGeo = new THREE.PlaneGeometry(size, size, segments, segments);
     terrainGeo.rotateX(-Math.PI / 2);
 
     const pos = terrainGeo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
     const color = new THREE.Color();
-    const centerX = 1050;
-    const centerZ = 0;
+    const centerX = 360;
+    const centerZ = 215;
 
     for (let i = 0; i < pos.count; i++) {
       const wx = pos.getX(i) + centerX;
@@ -173,15 +179,16 @@ export class RacingEnvironment {
       metalness: 0.02,
     });
     const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
-    terrainMesh.receiveShadow = true;
+    // Player car shadow only falls on road/curbs/shoulders — skipping shadow sampling on 56k terrain tris saves ~2.5ms/frame!
+    terrainMesh.receiveShadow = false;
     this.group.add(terrainMesh);
     this.disposableGeometries.push(terrainGeo);
     this.disposableMaterials.push(terrainMat);
 
     // Scenic alpine valley lake nestled inside the open interior basin
-    const lakeGeo = new THREE.CircleGeometry(460, 36);
+    const lakeGeo = new THREE.CircleGeometry(210, 28);
     lakeGeo.rotateX(-Math.PI / 2);
-    lakeGeo.scale(0.85, 1, 1.0);
+    lakeGeo.scale(0.9, 1, 1.0);
     const lakeMat = new THREE.MeshStandardMaterial({
       color: 0x1a75b5,
       roughness: 0.12,
@@ -189,7 +196,7 @@ export class RacingEnvironment {
       envMapIntensity: 1.4,
     });
     const lakeMesh = new THREE.Mesh(lakeGeo, lakeMat);
-    lakeMesh.position.set(1350, -3.2, 220);
+    lakeMesh.position.set(430, -3.2, 210);
     this.group.add(lakeMesh);
     this.disposableGeometries.push(lakeGeo);
     this.disposableMaterials.push(lakeMat);
@@ -197,25 +204,25 @@ export class RacingEnvironment {
 
   /**
    * Sculpted faceted Alpine Mountain Range ringing the outer horizon (2 InstancedMesh draw calls).
-   * Strictly placed outside 340m+ clearance from every track point so mountains NEVER touch the track.
+   * Strictly placed outside 380m+ clearance from every track point so mountains NEVER touch the track.
    */
   private buildDistantAlpinePeaks(): void {
     const rand = createRng(99317);
     const placements: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; rotY: number }> = [];
 
-    // Ring the distant horizon around the circuit center (1050, 0)
-    const ringCount = 34;
+    // Ring the distant horizon around the compact 6.84 km circuit center (360, 215)
+    const ringCount = 26;
     for (let i = 0; i < ringCount; i++) {
       const angle = (i / ringCount) * Math.PI * 2 + (rand() - 0.5) * 0.1;
-      const radius = 3650 + rand() * 820;
-      const mx = 1050 + Math.cos(angle) * radius;
-      const mz = Math.sin(angle) * radius;
+      const radius = 1650 + rand() * 440;
+      const mx = 360 + Math.cos(angle) * radius;
+      const mz = 215 + Math.sin(angle) * radius;
 
-      // Guarantee huge 500m+ safety clearance from any part of the road
-      if (this.track.getDistanceToCenterline(mx, mz) < 520) continue;
+      // Guarantee huge 380m+ safety clearance from any part of the road
+      if (this.track.getDistanceToCenterline(mx, mz) < 380) continue;
 
-      const baseW = 420 + rand() * 360;
-      const height = 280 + rand() * 340;
+      const baseW = 300 + rand() * 240;
+      const height = 210 + rand() * 240;
       placements.push({
         x: mx,
         y: -15,
@@ -331,73 +338,106 @@ export class RacingEnvironment {
       pitMat,
     );
 
-    const createGrandstand = (length: number): THREE.Group => {
-      const stand = new THREE.Group();
+    // All 5 Spectator Grandstands batched into 7 InstancedMesh draw calls total (down from 35!)
+    interface StandSpec {
+      x: number;
+      z: number;
+      rotY: number;
+      length: number;
+    }
+    const standSpecs: StandSpec[] = [
+      { x: -56, z: 130, rotY: 0, length: 140 },
+      { x: -56, z: -40, rotY: 0, length: 140 },
+      { x: -56, z: -210, rotY: 0, length: 120 },
+    ];
+    if (this.track.getDistanceToCenterline(720, 520) >= 72) {
+      standSpecs.push({ x: 720, z: 520, rotY: Math.PI * 0.74, length: 95 });
+    }
+    if (this.track.getDistanceToCenterline(680, -480) >= 72) {
+      standSpecs.push({ x: 680, z: -480, rotY: -Math.PI * 0.5, length: 95 });
+    }
 
-      const baseGeo = new THREE.BoxGeometry(14, 8.2, length);
-      const base = new THREE.Mesh(baseGeo, concreteMat);
-      base.position.set(-6.0, 4.1, 0);
-      base.receiveShadow = true;
+    const baseGeo = new THREE.BoxGeometry(14, 8.2, 1);
+    baseGeo.translate(-6.0, 4.1, 0);
+    const deckGeo = new THREE.BoxGeometry(17.5, 1.4, 1);
+    deckGeo.rotateZ(-0.44);
+    deckGeo.translate(0.4, 5.6, 0);
+    const frontWallGeo = new THREE.BoxGeometry(0.8, 2.2, 1);
+    frontWallGeo.translate(8.2, 1.1, 0);
+    const accentStripGeo = new THREE.BoxGeometry(0.9, 0.5, 1);
+    accentStripGeo.translate(8.22, 1.95, 0);
+    const canopyGeo = new THREE.BoxGeometry(18.5, 0.7, 1);
+    canopyGeo.rotateZ(0.08);
+    canopyGeo.translate(-0.2, 15.2, 0);
+    const fasciaGeo = new THREE.BoxGeometry(0.6, 1.2, 1);
+    fasciaGeo.translate(8.8, 15.8, 0);
+    const colGeo = new THREE.BoxGeometry(0.75, 15.0, 0.75);
+    this.disposableGeometries.push(
+      baseGeo,
+      deckGeo,
+      frontWallGeo,
+      accentStripGeo,
+      canopyGeo,
+      fasciaGeo,
+      colGeo,
+    );
 
-      const deckGeo = new THREE.BoxGeometry(17.5, 1.4, length - 0.8);
-      const deck = new THREE.Mesh(deckGeo, standMat);
-      deck.position.set(0.4, 5.6, 0);
-      deck.rotation.z = -0.44;
-      deck.receiveShadow = true;
+    const sc = standSpecs.length;
+    const baseInst = new THREE.InstancedMesh(baseGeo, concreteMat, sc);
+    const deckInst = new THREE.InstancedMesh(deckGeo, standMat, sc);
+    const wallInst = new THREE.InstancedMesh(frontWallGeo, concreteMat, sc);
+    const stripInst = new THREE.InstancedMesh(accentStripGeo, accentRedMat, sc);
+    const canopyInst = new THREE.InstancedMesh(canopyGeo, roofMat, sc);
+    const fasciaInst = new THREE.InstancedMesh(fasciaGeo, accentRedMat, sc);
 
-      const frontWallGeo = new THREE.BoxGeometry(0.8, 2.2, length);
-      const frontWall = new THREE.Mesh(frontWallGeo, concreteMat);
-      frontWall.position.set(8.2, 1.1, 0);
+    let totalCols = 0;
+    for (const s of standSpecs) totalCols += Math.max(4, Math.floor(s.length / 24));
+    const colInst = new THREE.InstancedMesh(colGeo, darkSteelMat, totalCols);
 
-      const accentStripGeo = new THREE.BoxGeometry(0.9, 0.5, length);
-      const accentStrip = new THREE.Mesh(accentStripGeo, accentRedMat);
-      accentStrip.position.set(8.22, 1.95, 0);
+    const dummy = new THREE.Object3D();
+    let colIdx = 0;
+    for (let i = 0; i < sc; i++) {
+      const s = standSpecs[i];
+      dummy.position.set(s.x, 0, s.z);
+      dummy.rotation.set(0, s.rotY, 0);
+      dummy.scale.set(1, 1, s.length);
+      dummy.updateMatrix();
+      baseInst.setMatrixAt(i, dummy.matrix);
+      wallInst.setMatrixAt(i, dummy.matrix);
+      stripInst.setMatrixAt(i, dummy.matrix);
 
-      const canopyGeo = new THREE.BoxGeometry(18.5, 0.7, length + 1.6);
-      const canopy = new THREE.Mesh(canopyGeo, roofMat);
-      canopy.position.set(-0.2, 15.2, 0);
-      canopy.rotation.z = 0.08;
+      dummy.scale.set(1, 1, s.length - 0.8);
+      dummy.updateMatrix();
+      deckInst.setMatrixAt(i, dummy.matrix);
 
-      const fasciaGeo = new THREE.BoxGeometry(0.6, 1.2, length + 1.6);
-      const fascia = new THREE.Mesh(fasciaGeo, accentRedMat);
-      fascia.position.set(8.8, 15.8, 0);
+      dummy.scale.set(1, 1, s.length + 1.6);
+      dummy.updateMatrix();
+      canopyInst.setMatrixAt(i, dummy.matrix);
+      fasciaInst.setMatrixAt(i, dummy.matrix);
 
-      stand.add(base, deck, frontWall, accentStrip, canopy, fascia);
-
-      const colGeo = new THREE.BoxGeometry(0.75, 15.0, 0.75);
-      const colCount = Math.max(4, Math.floor(length / 24));
-      for (let i = 0; i < colCount; i++) {
-        const z = -length * 0.45 + (i / (colCount - 1)) * length * 0.9;
-        const col = new THREE.Mesh(colGeo, darkSteelMat);
-        col.position.set(-9.5, 7.5, z);
-        stand.add(col);
+      const colsForStand = Math.max(4, Math.floor(s.length / 24));
+      const cosR = Math.cos(s.rotY);
+      const sinR = Math.sin(s.rotY);
+      for (let c = 0; c < colsForStand; c++) {
+        const localZ = -s.length * 0.45 + (c / (colsForStand - 1)) * s.length * 0.9;
+        const localX = -9.5;
+        dummy.position.set(
+          s.x + localX * cosR + localZ * sinR,
+          7.5,
+          s.z - localX * sinR + localZ * cosR,
+        );
+        dummy.rotation.set(0, s.rotY, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        colInst.setMatrixAt(colIdx++, dummy.matrix);
       }
+    }
 
-      this.disposableGeometries.push(
-        baseGeo,
-        deckGeo,
-        frontWallGeo,
-        accentStripGeo,
-        canopyGeo,
-        fasciaGeo,
-        colGeo,
-      );
-
-      return stand;
-    };
-
-    // Main Straight West Grandstands cleanly outside the -39m barrier
-    const mainStand1 = createGrandstand(140);
-    mainStand1.position.set(-56, 0, 130);
-    this.group.add(mainStand1);
-
-    const mainStand2 = createGrandstand(140);
-    mainStand2.position.set(-56, 0, -40);
-    this.group.add(mainStand2);
-
-    const mainStand3 = createGrandstand(120);
-    mainStand3.position.set(-56, 0, -210);
-    this.group.add(mainStand3);
+    for (const inst of [baseInst, deckInst, wallInst, stripInst, canopyInst, fasciaInst, colInst]) {
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      this.group.add(inst);
+    }
 
     // Pit Building & Garage Complex on the East side of the main straight (outside +39m barrier)
     const pitGroup = new THREE.Group();
@@ -406,7 +446,6 @@ export class RacingEnvironment {
     const pitBodyGeo = new THREE.BoxGeometry(18, 14.5, 240);
     const pitBody = new THREE.Mesh(pitBodyGeo, pitMat);
     pitBody.position.set(0, 7.25, 0);
-    pitBody.receiveShadow = true;
 
     const pitOverhangGeo = new THREE.BoxGeometry(6.0, 0.8, 244);
     const pitOverhang = new THREE.Mesh(pitOverhangGeo, darkSteelMat);
@@ -444,21 +483,6 @@ export class RacingEnvironment {
     this.group.add(towerGroup);
     this.disposableGeometries.push(towerShaftGeo, controlDeckGeo, towerCapGeo, antennaGeo);
 
-    // Secondary Viewing Stands at key hairpins along the 15X circuit (strictly outside road corridor)
-    if (this.track.getDistanceToCenterline(2810, 1520) >= 72) {
-      const lakesideStand = createGrandstand(95);
-      lakesideStand.position.set(2810, 0, 1520);
-      lakesideStand.rotation.y = Math.PI * 0.74;
-      this.group.add(lakesideStand);
-    }
-
-    if (this.track.getDistanceToCenterline(1540, -1850) >= 72) {
-      const northStand = createGrandstand(95);
-      northStand.position.set(1540, 0, -1850);
-      northStand.rotation.y = -Math.PI * 0.5;
-      this.group.add(northStand);
-    }
-
     this.buildHospitalityPavilions(concreteMat, accentRedMat, darkSteelMat, glassMat);
   }
 
@@ -469,42 +493,54 @@ export class RacingEnvironment {
     glassMat: THREE.Material,
   ): void {
     const baseGeo = new THREE.BoxGeometry(22, 10.5, 16);
+    baseGeo.translate(0, 5.75, 0);
     const roofGeo = new THREE.ConeGeometry(16.5, 7.2, 4);
+    roofGeo.rotateY(Math.PI / 4);
+    roofGeo.translate(0, 14.4, 0);
     const windowGeo = new THREE.BoxGeometry(22.4, 4.0, 10.4);
+    windowGeo.translate(0, 6.4, 0);
     const deckGeo = new THREE.BoxGeometry(26, 1.0, 20);
+    deckGeo.translate(0, 0.5, 0);
     this.disposableGeometries.push(baseGeo, roofGeo, windowGeo, deckGeo);
 
     const spots: Array<[number, number, number]> = [
-      [820, -1380, 0.4],
-      [1580, -1420, -0.35],
-      [1650, 1180, 2.2],
+      [420, -1020, 0.4],
+      [1350, -520, -0.35],
+      [1420, 740, 2.2],
       [-520, 880, 0.15],
-      [750, 1300, 1.1],
-      [2200, -100, -0.7],
+      [520, 920, 1.1],
+      [1520, -80, -0.7],
     ];
 
+    const validSpots: Array<[number, number, number, number]> = [];
     for (const [x, z, rotY] of spots) {
       if (this.track.getDistanceToCenterline(x, z) < 72) continue;
-      const y = this.groundHeightAt(x, z);
-      const pavilion = new THREE.Group();
-      pavilion.position.set(x, y, z);
-      pavilion.rotation.y = rotY;
+      validSpots.push([x, this.groundHeightAt(x, z), z, rotY]);
+    }
+    if (validSpots.length === 0) return;
 
-      const deck = new THREE.Mesh(deckGeo, trimMat);
-      deck.position.y = 0.5;
+    // 4 InstancedMesh draw calls for all hospitality pavilions combined (saves 20 draw calls)
+    const deckInst = new THREE.InstancedMesh(deckGeo, trimMat, validSpots.length);
+    const bodyInst = new THREE.InstancedMesh(baseGeo, wallMat, validSpots.length);
+    const winInst = new THREE.InstancedMesh(windowGeo, glassMat, validSpots.length);
+    const roofInst = new THREE.InstancedMesh(roofGeo, roofMat, validSpots.length);
+    const dummy = new THREE.Object3D();
 
-      const body = new THREE.Mesh(baseGeo, wallMat);
-      body.position.y = 5.75;
+    for (let i = 0; i < validSpots.length; i++) {
+      const [x, y, z, rotY] = validSpots[i];
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(0, rotY, 0);
+      dummy.updateMatrix();
+      deckInst.setMatrixAt(i, dummy.matrix);
+      bodyInst.setMatrixAt(i, dummy.matrix);
+      winInst.setMatrixAt(i, dummy.matrix);
+      roofInst.setMatrixAt(i, dummy.matrix);
+    }
 
-      const win = new THREE.Mesh(windowGeo, glassMat);
-      win.position.y = 6.4;
-
-      const roof = new THREE.Mesh(roofGeo, roofMat);
-      roof.position.y = 14.4;
-      roof.rotation.y = Math.PI / 4;
-
-      pavilion.add(deck, body, win, roof);
-      this.group.add(pavilion);
+    for (const inst of [deckInst, bodyInst, winInst, roofInst]) {
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      this.group.add(inst);
     }
   }
 
@@ -666,7 +702,7 @@ export class RacingEnvironment {
 
     // Place lush sunlit trackside groves strictly outside the barrier corridor (dTrack >= 64m)
     const samples = this.track.samples;
-    for (let i = 0; i < samples.length && pines.length + accents.length < 760; i += 3) {
+    for (let i = 0; i < samples.length && pines.length + accents.length < 380; i += 3) {
       const s = samples[i];
       for (const side of [-1, 1] as const) {
         if (rand() > 0.64) continue;

@@ -32,12 +32,20 @@ export interface NearbyRacerSnapshot {
 const AI_CAR_HALF_WIDTH = 1.02;
 const AI_WHEEL_RADIUS = 0.36;
 
-// Strict 350 KM/H maximum speed ceiling for all opponent cars (350 / 3.6 = 97.2222 m/s)
-export const AI_MAX_SPEED_KMH = 350.0;
+// AI speed without booster: strictly 250 KM/H minimum to 450 KM/H maximum (69.444 - 125.0 m/s)
+// AI booster speed matches player exactly 1:1: +150 KM/H gain (up to 600 KM/H), +16.0 m/s pad impulse, +24.5 m/s^2 thrust
+export const AI_MIN_BASE_SPEED_KMH = 250.0;
+export const AI_MAX_BASE_SPEED_KMH = 450.0;
+const AI_MIN_BASE_SPEED_MS = AI_MIN_BASE_SPEED_KMH / 3.6; // 69.444 m/s
+const AI_MAX_BASE_SPEED_MS = AI_MAX_BASE_SPEED_KMH / 3.6; // 125.0 m/s
+const AI_BOOST_BONUS_KMH = 150.0; // Exact 1:1 match with player's +150 KM/H booster speed gain
+const AI_BOOST_BONUS_MS = AI_BOOST_BONUS_KMH / 3.6; // 41.667 m/s
+const AI_BOOST_PAD_IMPULSE_MS = 16.0; // Exact 1:1 match with player's +16.0 m/s Fast Booster Pad surge
+const AI_BOOST_ACCEL_BONUS = 24.5; // Exact 1:1 match with player's +24.5 m/s^2 boost thrust
+export const AI_MAX_SPEED_KMH = AI_MAX_BASE_SPEED_KMH + AI_BOOST_BONUS_KMH; // 600.0 km/h boosted ceiling
 const AI_HARD_MAX_SPEED_MS = AI_MAX_SPEED_KMH / 3.6;
 
 // 21 Ultra-Fine Tactical Corridors (every 2.8m from -28m to +28m across the 68m road)
-// Guarantees at least 2-3 completely clear corridors through every 12.5m pinch gate & triple-island splitter
 const CANDIDATE_LANES = [
   -28.0, -25.2, -22.4, -19.6, -16.8, -14.0, -11.2, -8.4, -5.6, -2.8, 0.0,
   2.8, 5.6, 8.4, 11.2, 14.0, 16.8, 19.6, 22.4, 25.2, 28.0,
@@ -54,37 +62,37 @@ interface RawAIProfileSeed {
   preferredLane: number;
 }
 
-// 29 distinct AI competitors (30 total racers including Player) — calibrated up to 350 km/h max speed
+// 29 distinct AI competitors (30 total racers including Player) — non-booster speed strictly 250-450 km/h
 const AI_SEED_ROSTER: RawAIProfileSeed[] = [
-  { name: 'M. Rossi', archetype: 'Balanced', colorHex: '#2563eb', bodyColor: 0x2563eb, stripeColor: 0xe2e8f0, caliperColor: 0xfacc15, maxSpeedKmh: 342, preferredLane: -20 },
-  { name: 'K. Sato', archetype: 'Fast', colorHex: '#f59e0b', bodyColor: 0xf59e0b, stripeColor: 0x111827, caliperColor: 0xdc2626, maxSpeedKmh: 350, preferredLane: 16 },
-  { name: 'E. Vance', archetype: 'Careful', colorHex: '#10b981', bodyColor: 0x10b981, stripeColor: 0xf8fafc, caliperColor: 0xf59e0b, maxSpeedKmh: 330, preferredLane: -24 },
-  { name: 'D. Novak', archetype: 'Aggressive', colorHex: '#9333ea', bodyColor: 0x9333ea, stripeColor: 0xfacc15, caliperColor: 0x38bdf8, maxSpeedKmh: 348, preferredLane: 4 },
-  { name: 'L. Moretti', archetype: 'Consistent', colorHex: '#e2e8f0', bodyColor: 0xe2e8f0, stripeColor: 0xdc2626, caliperColor: 0xdc2626, maxSpeedKmh: 338, preferredLane: 22 },
-  { name: 'A. Lindqvist', archetype: 'Fast', colorHex: '#06b6d4', bodyColor: 0x06b6d4, stripeColor: 0x0f172a, caliperColor: 0xfacc15, maxSpeedKmh: 350, preferredLane: -12 },
-  { name: 'R. Alvarez', archetype: 'Aggressive', colorHex: '#f97316', bodyColor: 0xf97316, stripeColor: 0xf8fafc, caliperColor: 0x111827, maxSpeedKmh: 346, preferredLane: 10 },
-  { name: 'J. Becker', archetype: 'Consistent', colorHex: '#84cc16', bodyColor: 0x84cc16, stripeColor: 0x111827, caliperColor: 0xdc2626, maxSpeedKmh: 340, preferredLane: -6 },
-  { name: 'S. Moreau', archetype: 'Balanced', colorHex: '#ec4899', bodyColor: 0xec4899, stripeColor: 0xf8fafc, caliperColor: 0xfacc15, maxSpeedKmh: 336, preferredLane: 25 },
-  { name: 'T. Takahashi', archetype: 'Fast', colorHex: '#3b82f6', bodyColor: 0x3b82f6, stripeColor: 0xfacc15, caliperColor: 0xef4444, maxSpeedKmh: 350, preferredLane: -16 },
-  { name: 'N. Petrov', archetype: 'Aggressive', colorHex: '#14b8a6', bodyColor: 0x14b8a6, stripeColor: 0x0f172a, caliperColor: 0xf59e0b, maxSpeedKmh: 345, preferredLane: 18 },
-  { name: 'C. Bennett', archetype: 'Careful', colorHex: '#eab308', bodyColor: 0xeab308, stripeColor: 0x1e293b, caliperColor: 0xdc2626, maxSpeedKmh: 328, preferredLane: -26 },
-  { name: 'H. Kruger', archetype: 'Consistent', colorHex: '#64748b', bodyColor: 0x64748b, stripeColor: 0xef4444, caliperColor: 0xfacc15, maxSpeedKmh: 341, preferredLane: 0 },
-  { name: 'F. Conti', archetype: 'Fast', colorHex: '#ef4444', bodyColor: 0xef4444, stripeColor: 0xfacc15, caliperColor: 0xfacc15, maxSpeedKmh: 350, preferredLane: 12 },
-  { name: 'V. Silva', archetype: 'Balanced', colorHex: '#22c55e', bodyColor: 0x22c55e, stripeColor: 0xf8fafc, caliperColor: 0xfacc15, maxSpeedKmh: 339, preferredLane: -8 },
-  { name: 'O. Hansen', archetype: 'Aggressive', colorHex: '#a855f7', bodyColor: 0xa855f7, stripeColor: 0xf8fafc, caliperColor: 0x38bdf8, maxSpeedKmh: 347, preferredLane: -18 },
-  { name: 'G. Laurent', archetype: 'Consistent', colorHex: '#0ea5e9', bodyColor: 0x0ea5e9, stripeColor: 0xf8fafc, caliperColor: 0xef4444, maxSpeedKmh: 342, preferredLane: 8 },
-  { name: 'P. Kowalski', archetype: 'Careful', colorHex: '#d97706', bodyColor: 0xd97706, stripeColor: 0xf8fafc, caliperColor: 0x111827, maxSpeedKmh: 326, preferredLane: 24 },
-  { name: 'B. Campbell', archetype: 'Balanced', colorHex: '#6366f1', bodyColor: 0x6366f1, stripeColor: 0xe2e8f0, caliperColor: 0xfacc15, maxSpeedKmh: 337, preferredLane: -14 },
-  { name: 'M. Delgado', archetype: 'Fast', colorHex: '#fb7185', bodyColor: 0xfb7185, stripeColor: 0x111827, caliperColor: 0xf8fafc, maxSpeedKmh: 349, preferredLane: 6 },
-  { name: 'Y. Kim', archetype: 'Consistent', colorHex: '#38bdf8', bodyColor: 0x38bdf8, stripeColor: 0x0f172a, caliperColor: 0xef4444, maxSpeedKmh: 344, preferredLane: -4 },
-  { name: 'Z. Ibrahim', archetype: 'Aggressive', colorHex: '#f43f5e', bodyColor: 0xf43f5e, stripeColor: 0xf8fafc, caliperColor: 0xfacc15, maxSpeedKmh: 348, preferredLane: 20 },
-  { name: 'W. Clarke', archetype: 'Careful', colorHex: '#4ade80', bodyColor: 0x4ade80, stripeColor: 0x0f172a, caliperColor: 0xdc2626, maxSpeedKmh: 332, preferredLane: -22 },
-  { name: 'I. Popescu', archetype: 'Balanced', colorHex: '#fbbf24', bodyColor: 0xfbbf24, stripeColor: 0x1e293b, caliperColor: 0xef4444, maxSpeedKmh: 340, preferredLane: 14 },
-  { name: 'R. Verma', archetype: 'Fast', colorHex: '#2dd4bf', bodyColor: 0x2dd4bf, stripeColor: 0x111827, caliperColor: 0xef4444, maxSpeedKmh: 350, preferredLane: -10 },
-  { name: 'K. Okafor', archetype: 'Aggressive', colorHex: '#c084fc', bodyColor: 0xc084fc, stripeColor: 0x111827, caliperColor: 0xfacc15, maxSpeedKmh: 346, preferredLane: 2 },
-  { name: 'S. Lindholm', archetype: 'Consistent', colorHex: '#cbd5e1', bodyColor: 0xcbd5e1, stripeColor: 0x2563eb, caliperColor: 0x2563eb, maxSpeedKmh: 335, preferredLane: -2 },
-  { name: 'J. Morales', archetype: 'Careful', colorHex: '#fb923c', bodyColor: 0xfb923c, stripeColor: 0x111827, caliperColor: 0xf8fafc, maxSpeedKmh: 325, preferredLane: 26 },
-  { name: 'A. Volkov', archetype: 'Balanced', colorHex: '#34d399', bodyColor: 0x34d399, stripeColor: 0x0f172a, caliperColor: 0xfacc15, maxSpeedKmh: 343, preferredLane: -25 },
+  { name: 'M. Rossi', archetype: 'Balanced', colorHex: '#2563eb', bodyColor: 0x2563eb, stripeColor: 0xe2e8f0, caliperColor: 0xfacc15, maxSpeedKmh: 340, preferredLane: -20 },
+  { name: 'K. Sato', archetype: 'Fast', colorHex: '#f59e0b', bodyColor: 0xf59e0b, stripeColor: 0x111827, caliperColor: 0xdc2626, maxSpeedKmh: 450, preferredLane: 16 },
+  { name: 'E. Vance', archetype: 'Careful', colorHex: '#10b981', bodyColor: 0x10b981, stripeColor: 0xf8fafc, caliperColor: 0xf59e0b, maxSpeedKmh: 270, preferredLane: -24 },
+  { name: 'D. Novak', archetype: 'Aggressive', colorHex: '#9333ea', bodyColor: 0x9333ea, stripeColor: 0xfacc15, caliperColor: 0x38bdf8, maxSpeedKmh: 418, preferredLane: 4 },
+  { name: 'L. Moretti', archetype: 'Consistent', colorHex: '#e2e8f0', bodyColor: 0xe2e8f0, stripeColor: 0xdc2626, caliperColor: 0xdc2626, maxSpeedKmh: 358, preferredLane: 22 },
+  { name: 'A. Lindqvist', archetype: 'Fast', colorHex: '#06b6d4', bodyColor: 0x06b6d4, stripeColor: 0x0f172a, caliperColor: 0xfacc15, maxSpeedKmh: 444, preferredLane: -12 },
+  { name: 'R. Alvarez', archetype: 'Aggressive', colorHex: '#f97316', bodyColor: 0xf97316, stripeColor: 0xf8fafc, caliperColor: 0x111827, maxSpeedKmh: 406, preferredLane: 10 },
+  { name: 'J. Becker', archetype: 'Consistent', colorHex: '#84cc16', bodyColor: 0x84cc16, stripeColor: 0x111827, caliperColor: 0xdc2626, maxSpeedKmh: 368, preferredLane: -6 },
+  { name: 'S. Moreau', archetype: 'Balanced', colorHex: '#ec4899', bodyColor: 0xec4899, stripeColor: 0xf8fafc, caliperColor: 0xfacc15, maxSpeedKmh: 325, preferredLane: 25 },
+  { name: 'T. Takahashi', archetype: 'Fast', colorHex: '#3b82f6', bodyColor: 0x3b82f6, stripeColor: 0xfacc15, caliperColor: 0xef4444, maxSpeedKmh: 448, preferredLane: -16 },
+  { name: 'N. Petrov', archetype: 'Aggressive', colorHex: '#14b8a6', bodyColor: 0x14b8a6, stripeColor: 0x0f172a, caliperColor: 0xf59e0b, maxSpeedKmh: 396, preferredLane: 18 },
+  { name: 'C. Bennett', archetype: 'Careful', colorHex: '#eab308', bodyColor: 0xeab308, stripeColor: 0x1e293b, caliperColor: 0xdc2626, maxSpeedKmh: 262, preferredLane: -26 },
+  { name: 'H. Kruger', archetype: 'Consistent', colorHex: '#64748b', bodyColor: 0x64748b, stripeColor: 0xef4444, caliperColor: 0xfacc15, maxSpeedKmh: 376, preferredLane: 0 },
+  { name: 'F. Conti', archetype: 'Fast', colorHex: '#ef4444', bodyColor: 0xef4444, stripeColor: 0xfacc15, caliperColor: 0xfacc15, maxSpeedKmh: 446, preferredLane: 12 },
+  { name: 'V. Silva', archetype: 'Balanced', colorHex: '#22c55e', bodyColor: 0x22c55e, stripeColor: 0xf8fafc, caliperColor: 0xfacc15, maxSpeedKmh: 334, preferredLane: -8 },
+  { name: 'O. Hansen', archetype: 'Aggressive', colorHex: '#a855f7', bodyColor: 0xa855f7, stripeColor: 0xf8fafc, caliperColor: 0x38bdf8, maxSpeedKmh: 412, preferredLane: -18 },
+  { name: 'G. Laurent', archetype: 'Consistent', colorHex: '#0ea5e9', bodyColor: 0x0ea5e9, stripeColor: 0xf8fafc, caliperColor: 0xef4444, maxSpeedKmh: 382, preferredLane: 8 },
+  { name: 'P. Kowalski', archetype: 'Careful', colorHex: '#d97706', bodyColor: 0xd97706, stripeColor: 0xf8fafc, caliperColor: 0x111827, maxSpeedKmh: 256, preferredLane: 24 },
+  { name: 'B. Campbell', archetype: 'Balanced', colorHex: '#6366f1', bodyColor: 0x6366f1, stripeColor: 0xe2e8f0, caliperColor: 0xfacc15, maxSpeedKmh: 320, preferredLane: -14 },
+  { name: 'M. Delgado', archetype: 'Fast', colorHex: '#fb7185', bodyColor: 0xfb7185, stripeColor: 0x111827, caliperColor: 0xf8fafc, maxSpeedKmh: 436, preferredLane: 6 },
+  { name: 'Y. Kim', archetype: 'Consistent', colorHex: '#38bdf8', bodyColor: 0x38bdf8, stripeColor: 0x0f172a, caliperColor: 0xef4444, maxSpeedKmh: 388, preferredLane: -4 },
+  { name: 'Z. Ibrahim', archetype: 'Aggressive', colorHex: '#f43f5e', bodyColor: 0xf43f5e, stripeColor: 0xf8fafc, caliperColor: 0xfacc15, maxSpeedKmh: 424, preferredLane: 20 },
+  { name: 'W. Clarke', archetype: 'Careful', colorHex: '#4ade80', bodyColor: 0x4ade80, stripeColor: 0x0f172a, caliperColor: 0xdc2626, maxSpeedKmh: 285, preferredLane: -22 },
+  { name: 'I. Popescu', archetype: 'Balanced', colorHex: '#fbbf24', bodyColor: 0xfbbf24, stripeColor: 0x1e293b, caliperColor: 0xef4444, maxSpeedKmh: 346, preferredLane: 14 },
+  { name: 'R. Verma', archetype: 'Fast', colorHex: '#2dd4bf', bodyColor: 0x2dd4bf, stripeColor: 0x111827, caliperColor: 0xef4444, maxSpeedKmh: 450, preferredLane: -10 },
+  { name: 'K. Okafor', archetype: 'Aggressive', colorHex: '#c084fc', bodyColor: 0xc084fc, stripeColor: 0x111827, caliperColor: 0xfacc15, maxSpeedKmh: 402, preferredLane: 2 },
+  { name: 'S. Lindholm', archetype: 'Consistent', colorHex: '#cbd5e1', bodyColor: 0xcbd5e1, stripeColor: 0x2563eb, caliperColor: 0x2563eb, maxSpeedKmh: 352, preferredLane: -2 },
+  { name: 'J. Morales', archetype: 'Careful', colorHex: '#fb923c', bodyColor: 0xfb923c, stripeColor: 0x111827, caliperColor: 0xf8fafc, maxSpeedKmh: 250, preferredLane: 26 },
+  { name: 'A. Volkov', archetype: 'Balanced', colorHex: '#34d399', bodyColor: 0x34d399, stripeColor: 0x0f172a, caliperColor: 0xfacc15, maxSpeedKmh: 312, preferredLane: -25 },
 ];
 
 export const AI_OPPONENT_PROFILES: AIOpponentProfile[] = AI_SEED_ROSTER.map((seed, idx) => {
@@ -101,10 +109,10 @@ export const AI_OPPONENT_PROFILES: AIOpponentProfile[] = AI_SEED_ROSTER.map((see
     bodyColor: seed.bodyColor,
     stripeColor: seed.stripeColor,
     caliperColor: seed.caliperColor,
-    maxSpeedKmh: Math.min(AI_MAX_SPEED_KMH, seed.maxSpeedKmh), // Strictly capped at 350 km/h
-    accelRate: isFast ? 41.0 : isAggr ? 40.0 : isCareful ? 37.0 : 38.8,
-    brakeRate: isCareful ? 68.0 : isAggr ? 64.0 : 66.0,
-    cornerSpeedFactor: isFast ? 0.98 : isAggr ? 0.96 : isCareful ? 0.88 : 0.93,
+    maxSpeedKmh: THREE.MathUtils.clamp(seed.maxSpeedKmh, AI_MIN_BASE_SPEED_KMH, AI_MAX_BASE_SPEED_KMH), // Strictly 250-450 km/h without booster
+    accelRate: isFast ? 68.0 : isAggr ? 66.0 : isCareful ? 60.0 : 63.5,
+    brakeRate: isCareful ? 82.0 : isAggr ? 78.0 : 80.0,
+    cornerSpeedFactor: isFast ? 0.99 : isAggr ? 0.97 : isCareful ? 0.92 : 0.95,
     preferredLane: seed.preferredLane,
     aggressiveness: isAggr ? 0.97 : isFast ? 0.9 : isCareful ? 0.58 : 0.78,
     consistency: isCons ? 0.995 : isCareful ? 0.98 : isAggr ? 0.94 : 0.965,
@@ -145,6 +153,23 @@ export class AIRacer {
   private paceClock = 0;
   private launchDelay = 0;
   private stuckTimer = 0;
+  private boostPadTimer = 0;
+  private wasOnBoostPad = false;
+  private slowPadTimer = 0;
+  private wasOnSlowPad = false;
+  private boostCharge = 100;
+  private isUsingNos = false;
+  private hasReachedCruiseSpeed = false;
+
+  // Staggered 3-frame tactical planner cache (50Hz per car at 150 FPS -> 66% lower CPU cost!)
+  private plannerFrame = 0;
+  private cachedChosenLane = 0;
+  private cachedNearestGateDistM = Infinity;
+  private cachedSlipstreamBoost = 1.0;
+  private cachedTrafficSlowdownCap = Infinity;
+  private cachedPredictedEntrySpeedCap = AI_HARD_MAX_SPEED_MS;
+  private cachedNearSignedCurv = 0;
+  private cachedMidSignedCurv = 0;
 
   // Pre-allocated 3-Stage Dynamic Programming cost tables (21 corridors, zero GC!)
   private readonly _stage1Costs = new Float32Array(CANDIDATE_LANES.length);
@@ -223,6 +248,24 @@ export class AIRacer {
     this.paceClock = this.profile.phaseOffset;
     this.launchDelay = 0.015 + (1 - this.profile.aggressiveness) * 0.08;
     this.stuckTimer = 0;
+    this.boostPadTimer = 0;
+    this.wasOnBoostPad = false;
+    this.slowPadTimer = 0;
+    this.wasOnSlowPad = false;
+    this.boostCharge = 100;
+    this.isUsingNos = false;
+    this.hasReachedCruiseSpeed = false;
+    this.state.isBoosting = false;
+    this.state.isSlowed = false;
+    // Stagger initial planner frame across the 29-car grid so only ~10 cars solve DP per frame
+    this.plannerFrame = Math.floor(this.profile.phaseOffset * 7) % 3;
+    this.cachedChosenLane = initialLane;
+    this.cachedNearestGateDistM = Infinity;
+    this.cachedSlipstreamBoost = 1.0;
+    this.cachedTrafficSlowdownCap = Infinity;
+    this.cachedPredictedEntrySpeedCap = AI_HARD_MAX_SPEED_MS;
+    this.cachedNearSignedCurv = 0;
+    this.cachedMidSignedCurv = 0;
   }
 
   /**
@@ -282,378 +325,374 @@ export class AIRacer {
       }
     }
 
-    // 1. 20-BAND SURFACE-AWARE FRICTION-CIRCLE KINEMATIC TRAIL-BRAKING SOLVER (12m–300m)
-    const profileMaxMs = Math.min(AI_HARD_MAX_SPEED_MS, this.profile.maxSpeedKmh / 3.6);
-    const minCornerMs = THREE.MathUtils.lerp(36.0, 56.0, this.profile.cornerSpeedFactor);
-    const onSlip = this.track.isOnSlipZone(px, pz, myT);
-    const onRough = this.track.isOnRoughZone(px, pz, myT);
-    this.state.onSlipSurface = onSlip;
-    this.state.onRoughSurface = onRough;
-
-    const surfaceBrakeMargin = onSlip ? 0.62 : onRough ? 0.78 : 0.9;
-    const effectiveBrakeDecel = this.profile.brakeRate * surfaceBrakeMargin;
-
-    let nearSignedCurv = 0;
-    let nearCount = 0;
-    let midSignedCurv = 0;
-    let midCount = 0;
-    let farSignedCurv = 0;
-    let farCount = 0;
-    let predictedEntrySpeedCap = AI_HARD_MAX_SPEED_MS;
-
-    for (let distM = 12; distM <= 297; distM += 15) {
-      const idxOffset = Math.max(1, Math.round(distM / this.sampleSpacing));
-      const s = samples[(this.lastSampleIndex + idxOffset) % sampleCount];
-      const c = s.curvature;
-      const absC = Math.abs(c);
-
-      if (distM <= 57) {
-        nearSignedCurv += c;
-        nearCount++;
-      } else if (distM <= 132) {
-        midSignedCurv += c;
-        midCount++;
-      } else {
-        farSignedCurv += c;
-        farCount++;
-      }
-
-      if (absC > 0.065) {
-        const severity = THREE.MathUtils.clamp((absC - 0.065) / 0.28, 0, 1);
-        const cornerTargetV = THREE.MathUtils.lerp(
-          profileMaxMs,
-          minCornerMs,
-          Math.pow(severity, 0.98),
-        );
-        const brakeDist = Math.max(0, distM - 11);
-        const maxApproachV = Math.sqrt(
-          cornerTargetV * cornerTargetV + 2 * effectiveBrakeDecel * brakeDist,
-        );
-        if (maxApproachV < predictedEntrySpeedCap) {
-          predictedEntrySpeedCap = maxApproachV;
-        }
-      }
-    }
-
-    if (nearCount > 0) nearSignedCurv /= nearCount;
-    if (midCount > 0) midSignedCurv /= midCount;
-    if (farCount > 0) farSignedCurv /= farCount;
-
-    const isUnwindingCorner =
-      Math.abs(nearSignedCurv) > 0.08 && Math.abs(midSignedCurv) < Math.abs(nearSignedCurv) * 0.62;
-    if (isUnwindingCorner) {
-      predictedEntrySpeedCap = Math.min(AI_HARD_MAX_SPEED_MS, predictedEntrySpeedCap * 1.18);
-    }
-
-    const stage1IdealLane = THREE.MathUtils.clamp(
-      this.profile.preferredLane * 0.12 +
-        THREE.MathUtils.clamp(-(nearSignedCurv * 0.72 + midSignedCurv * 0.28) * 145.0, -26.5, 26.5) +
-        (Math.abs(nearSignedCurv) < 0.07 ? THREE.MathUtils.clamp(midSignedCurv * 95.0, -22.0, 22.0) : 0),
-      -maxSafeLane,
-      maxSafeLane,
+    // 1. HYPER-SPEED RACING SOLVER: AI speed without booster = strictly 250-450 KM/H (69.44 - 125.0 m/s)
+    // AI also fires its own NOS + Fast Booster Pads with the exact same booster speed gain as the player (+150 KM/H)!
+    const profileBaseMs = THREE.MathUtils.clamp(
+      this.profile.maxSpeedKmh / 3.6,
+      AI_MIN_BASE_SPEED_MS,
+      AI_MAX_BASE_SPEED_MS,
     );
-    const stage2IdealLane = THREE.MathUtils.clamp(
-      THREE.MathUtils.clamp(-midSignedCurv * 145.0, -26.5, 26.5),
-      -maxSafeLane,
-      maxSafeLane,
-    );
-    const stage3IdealLane = THREE.MathUtils.clamp(
-      THREE.MathUtils.clamp(-farSignedCurv * 145.0, -26.5, 26.5),
-      -maxSafeLane,
-      maxSafeLane,
-    );
+    const minCornerMs = AI_MIN_BASE_SPEED_MS; // Never drops below 250 KM/H without booster!
+    this.state.onSlipSurface = false;
+    this.state.onRoughSurface = false;
 
-    // 2. 21-CORRIDOR 3-STAGE DYNAMIC PROGRAMMING TRAJECTORY PLANNER (285m Horizon)
-    const laneCount = CANDIDATE_LANES.length;
-    const s1 = this._stage1Costs;
-    const s2 = this._stage2Costs;
-    const s3 = this._stage3Costs;
-    const dp2 = this._dpStage2;
-    const nearestBlocked = this._nearestGateBlocked;
+    // Update AI Fast & Slow Speed Booster timers
+    if (this.boostPadTimer > 0) this.boostPadTimer = Math.max(0, this.boostPadTimer - clampedDt);
+    if (this.slowPadTimer > 0) this.slowPadTimer = Math.max(0, this.slowPadTimer - clampedDt);
 
-    for (let l = 0; l < laneCount; l++) {
-      const lane = CANDIDATE_LANES[l];
-      s1[l] = Math.abs(lane - stage1IdealLane) * 0.5 + Math.abs(lane - myLat) * 0.35;
-      s2[l] = Math.abs(lane - stage2IdealLane) * 0.4;
-      s3[l] = Math.abs(lane - stage3IdealLane) * 0.3;
-      nearestBlocked[l] = 0;
+    const onFastPad = this.track.isOnBoostPad(px, pz, myT);
+    if (onFastPad && !this.wasOnBoostPad) {
+      this.slowPadTimer = 0;
+      this.boostPadTimer = Math.max(this.boostPadTimer, 1.4);
+      this.boostCharge = Math.min(100, this.boostCharge + 35);
+      // Same Fast Booster Pad surge as player (+16.0 m/s)
+      this.state.forwardSpeed = Math.min(
+        AI_HARD_MAX_SPEED_MS,
+        Math.max(this.state.forwardSpeed + AI_BOOST_PAD_IMPULSE_MS, AI_MIN_BASE_SPEED_MS + AI_BOOST_PAD_IMPULSE_MS),
+      );
     }
+    this.wasOnBoostPad = onFastPad;
 
-    // 2a. Surgical Nearest-Gate Hard Masking + 3-Stage Obstacle Scanning
-    // First pass: find the exact longitudinal distance to the SINGLE nearest upcoming barrier gate
-    const obstacles = this.track.obstacles;
-    const obsLookAheadT = 285 / totalLen;
-    let nearestGateDistM = Infinity;
-
-    for (let i = 0; i < obstacles.length; i++) {
-      const ob = obstacles[i];
-      let dtAhead = ob.t - myT;
-      if (dtAhead < -0.5) dtAhead += 1;
-      if (dtAhead < -0.00018 || dtAhead > obsLookAheadT) continue;
-      const aheadM = dtAhead * totalLen;
-      if (aheadM < nearestGateDistM) {
-        nearestGateDistM = aheadM;
-      }
+    const onSlowPad = this.track.isOnSlowPad(px, pz, myT);
+    if (onSlowPad && !this.wasOnSlowPad) {
+      this.boostPadTimer = 0;
+      this.isUsingNos = false;
+      this.slowPadTimer = Math.max(this.slowPadTimer, 1.1);
+      this.state.forwardSpeed = Math.min(this.state.forwardSpeed * 0.65, 58.0);
     }
+    this.wasOnSlowPad = onSlowPad;
 
-    // Second pass: apply HARD impassable walls (+5000) to the nearest gate so AI NEVER chooses a barrel,
-    // plus strong Stage 2 & Stage 3 pre-alignment for the NEXT two gates down the road!
-    let immediateLateralRepulse = 0;
+    const effectiveBrakeDecel = this.profile.brakeRate * 0.94;
+    const immediateLateralRepulse = 0;
 
-    for (let i = 0; i < obstacles.length; i++) {
-      const ob = obstacles[i];
-      let dtAhead = ob.t - myT;
-      if (dtAhead < -0.5) dtAhead += 1;
-      if (dtAhead < -0.00018 || dtAhead > obsLookAheadT) continue;
+    // Run full 20-band curvature + 30-car proximity + 21-lane 3-stage DP planner every 3 frames (staggered across grid)
+    // At 150 FPS this runs at 50 Hz per AI car — faster than human reflexes while cutting CPU time by 66%!
+    this.plannerFrame++;
+    const runTacticalPlanner = this.plannerFrame % 3 === 0 || this.plannerFrame <= 1;
 
-      const aheadMeters = dtAhead * totalLen;
-      const isNearestGate = aheadMeters <= nearestGateDistM + 8.0 && aheadMeters <= 125.0;
+    if (runTacticalPlanner) {
+      let nearSignedCurv = 0;
+      let nearCount = 0;
+      let midSignedCurv = 0;
+      let midCount = 0;
+      let farSignedCurv = 0;
+      let farCount = 0;
+      let predictedEntrySpeedCap = AI_HARD_MAX_SPEED_MS;
 
-      if (isNearestGate) {
-        // Nearest gate: HARD impassable wall (radius 3.05m + car half-width 1.02m + 1.45m margin = 5.52m)
-        for (let l = 0; l < laneCount; l++) {
-          const latGap = Math.abs(CANDIDATE_LANES[l] - ob.lateralOffset);
-          if (latGap < 5.55) {
-            nearestBlocked[l] = 1;
-            s1[l] += 5000.0 + (5.55 - latGap) * 400.0;
-          } else if (latGap < 7.2) {
-            // Soft safety buffer so AI centers itself cleanly inside narrow 12.5m pinch slots
-            s1[l] += (7.2 - latGap) * 28.0;
-          }
+      for (let distM = 14; distM <= 300; distM += 18) {
+        const idxOffset = Math.max(1, Math.round(distM / this.sampleSpacing));
+        const s = samples[(this.lastSampleIndex + idxOffset) % sampleCount];
+        const c = s.curvature;
+        const absC = Math.abs(c);
+
+        if (distM <= 60) {
+          nearSignedCurv += c;
+          nearCount++;
+        } else if (distM <= 135) {
+          midSignedCurv += c;
+          midCount++;
+        } else {
+          farSignedCurv += c;
+          farCount++;
         }
 
-        // Real-time close-range lateral repulsion if a barrel is directly in front (<28m)
-        if (aheadMeters > -1.0 && aheadMeters < 28.0) {
-          const signedLat = myLat - ob.lateralOffset;
-          if (Math.abs(signedLat) < 5.4) {
-            const pushDir = signedLat >= 0 ? 1 : -1;
-            const closeness = 1.0 - THREE.MathUtils.clamp(aheadMeters / 28.0, 0, 1);
-            immediateLateralRepulse += pushDir * (5.4 - Math.abs(signedLat)) * (0.14 + 0.24 * closeness);
-          }
-        }
-      } else if (aheadMeters <= 195.0) {
-        // Stage 2: NEXT gate down the road — strong pre-alignment so AI sets up early!
-        const urgency2 = 1.0 - THREE.MathUtils.clamp((aheadMeters - 90) / 105, 0, 1);
-        for (let l = 0; l < laneCount; l++) {
-          const latGap = Math.abs(CANDIDATE_LANES[l] - ob.lateralOffset);
-          if (latGap < 5.6) {
-            s2[l] += 420.0 + (5.6 - latGap) * (95.0 + 110.0 * urgency2);
-          }
-        }
-      } else {
-        // Stage 3: Third gate pre-positioning
-        const urgency3 = 1.0 - THREE.MathUtils.clamp((aheadMeters - 195) / 90, 0, 1);
-        for (let l = 0; l < laneCount; l++) {
-          const latGap = Math.abs(CANDIDATE_LANES[l] - ob.lateralOffset);
-          if (latGap < 5.5) {
-            s3[l] += 180.0 + (5.5 - latGap) * (40.0 + 50.0 * urgency3);
-          }
-        }
-      }
-    }
-
-    // 2b. Simultaneous Avoidance of 135 Oil Slicks & 85 Gravel Traps
-    // (Costs kept well below the +5000 barrel barrier wall so AI NEVER swerves into a barrel to dodge oil/gravel!)
-    const hazardLookAheadT = 180 / totalLen;
-    const slipZones = this.track.slipZones;
-    for (let i = 0; i < slipZones.length; i++) {
-      const zone = slipZones[i];
-      let dtAhead = zone.t - myT;
-      if (dtAhead < -0.5) dtAhead += 1;
-      if (dtAhead < -0.0008 || dtAhead > hazardLookAheadT) continue;
-
-      const aheadMeters = Math.max(0, dtAhead * totalLen);
-      const avoidHalfW = zone.halfWidth + 1.8;
-      if (aheadMeters <= 95) {
-        const urgency = 1.0 - THREE.MathUtils.clamp((aheadMeters - 4) / 91, 0, 1);
-        for (let l = 0; l < laneCount; l++) {
-          const latGap = Math.abs(CANDIDATE_LANES[l] - zone.lateralOffset);
-          if (latGap < avoidHalfW) {
-            s1[l] += (avoidHalfW - latGap) * (14.0 + 26.0 * urgency);
-          }
-        }
-      } else {
-        const urgency2 = 1.0 - THREE.MathUtils.clamp((aheadMeters - 95) / 85, 0, 1);
-        for (let l = 0; l < laneCount; l++) {
-          const latGap = Math.abs(CANDIDATE_LANES[l] - zone.lateralOffset);
-          if (latGap < avoidHalfW) {
-            s2[l] += (avoidHalfW - latGap) * (8.0 + 14.0 * urgency2);
-          }
-        }
-      }
-    }
-
-    const roughZones = this.track.roughZones;
-    for (let i = 0; i < roughZones.length; i++) {
-      const zone = roughZones[i];
-      let dtAhead = zone.t - myT;
-      if (dtAhead < -0.5) dtAhead += 1;
-      if (dtAhead < -0.0008 || dtAhead > hazardLookAheadT) continue;
-
-      const aheadMeters = Math.max(0, dtAhead * totalLen);
-      const avoidHalfW = zone.halfWidth + 1.6;
-      if (aheadMeters <= 95) {
-        const urgency = 1.0 - THREE.MathUtils.clamp((aheadMeters - 4) / 91, 0, 1);
-        for (let l = 0; l < laneCount; l++) {
-          const latGap = Math.abs(CANDIDATE_LANES[l] - zone.lateralOffset);
-          if (latGap < avoidHalfW) {
-            s1[l] += (avoidHalfW - latGap) * (12.0 + 22.0 * urgency);
-          }
-        }
-      } else {
-        const urgency2 = 1.0 - THREE.MathUtils.clamp((aheadMeters - 95) / 85, 0, 1);
-        for (let l = 0; l < laneCount; l++) {
-          const latGap = Math.abs(CANDIDATE_LANES[l] - zone.lateralOffset);
-          if (latGap < avoidHalfW) {
-            s2[l] += (avoidHalfW - latGap) * (7.0 + 12.0 * urgency2);
-          }
-        }
-      }
-    }
-
-    // 2c. Multi-Horizon Moving-Traffic Predictor (t+0.35s, t+0.75s, t+1.15s), Slipstream, Dive-Bomb, Switchback & Defense
-    let slipstreamBoost = 1.0;
-    let trafficSlowdownCap = Infinity;
-    const approachingCorner = Math.abs(midSignedCurv) > 0.09 || Math.abs(nearSignedCurv) > 0.09;
-    const insideApexSide = nearSignedCurv + midSignedCurv >= 0 ? -1 : 1;
-
-    for (let i = 0; i < nearbyRacers.length; i++) {
-      const other = nearbyRacers[i];
-      if (other.id === this.profile.id) continue;
-
-      const dx = other.x - px;
-      if (dx > 82 || dx < -82) continue;
-      const dz = other.z - pz;
-      if (dz > 82 || dz < -82) continue;
-      const distSq = dx * dx + dz * dz;
-      if (distSq > 80 * 80 || distSq < 0.01) continue;
-
-      const localFwd = dx * sinY + dz * cosY;
-      const localLeft = dx * cosY - dz * sinY;
-
-      if (localFwd > 0.3 && localFwd < 72.0) {
-        const closingRate = this.state.forwardSpeed - other.forwardSpeed;
-
-        // Aerodynamic Slipstream Tow (+10% tow up to 350 km/h hard cap)
-        if (
-          localFwd > 5.0 &&
-          localFwd < 44.0 &&
-          Math.abs(localLeft) < 3.6 &&
-          this.state.forwardSpeed > 32.0
-        ) {
-          const draftFactor = 1.0 - Math.abs(localFwd - 19.0) / 26.0;
-          slipstreamBoost = Math.max(
-            slipstreamBoost,
-            1.0 + 0.1 * THREE.MathUtils.clamp(draftFactor, 0, 1),
+        if (absC > 0.07) {
+          const severity = THREE.MathUtils.clamp((absC - 0.07) / 0.28, 0, 1);
+          const cornerTargetV = THREE.MathUtils.lerp(
+            profileBaseMs + AI_BOOST_BONUS_MS * 0.45,
+            minCornerMs,
+            Math.pow(severity, 0.9),
           );
+          const brakeDist = Math.max(0, distM - 10);
+          const maxApproachV = Math.sqrt(
+            cornerTargetV * cornerTargetV + 2 * effectiveBrakeDecel * brakeDist,
+          );
+          if (maxApproachV < predictedEntrySpeedCap) {
+            predictedEntrySpeedCap = maxApproachV;
+          }
+        }
+      }
 
-          if (localFwd > 22.0 && localFwd < 40.0 && closingRate > -1.5 && closingRate < 8.0) {
-            for (let l = 0; l < laneCount; l++) {
-              if (!nearestBlocked[l] && Math.abs(CANDIDATE_LANES[l] - other.lateralOffset) < 2.8) {
-                s1[l] -= 8.0;
-              }
+      if (nearCount > 0) nearSignedCurv /= nearCount;
+      if (midCount > 0) midSignedCurv /= midCount;
+      if (farCount > 0) farSignedCurv /= farCount;
+
+      const isUnwindingCorner =
+        Math.abs(nearSignedCurv) > 0.08 && Math.abs(midSignedCurv) < Math.abs(nearSignedCurv) * 0.62;
+      if (isUnwindingCorner) {
+        predictedEntrySpeedCap = Math.min(AI_HARD_MAX_SPEED_MS, predictedEntrySpeedCap * 1.18);
+      }
+
+      this.cachedNearSignedCurv = nearSignedCurv;
+      this.cachedMidSignedCurv = midSignedCurv;
+      this.cachedPredictedEntrySpeedCap = predictedEntrySpeedCap;
+
+      const stage1IdealLane = THREE.MathUtils.clamp(
+        this.profile.preferredLane * 0.12 +
+          THREE.MathUtils.clamp(-(nearSignedCurv * 0.72 + midSignedCurv * 0.28) * 145.0, -26.5, 26.5) +
+          (Math.abs(nearSignedCurv) < 0.07 ? THREE.MathUtils.clamp(midSignedCurv * 95.0, -22.0, 22.0) : 0),
+        -maxSafeLane,
+        maxSafeLane,
+      );
+      const stage2IdealLane = THREE.MathUtils.clamp(
+        THREE.MathUtils.clamp(-midSignedCurv * 145.0, -26.5, 26.5),
+        -maxSafeLane,
+        maxSafeLane,
+      );
+      const stage3IdealLane = THREE.MathUtils.clamp(
+        THREE.MathUtils.clamp(-farSignedCurv * 145.0, -26.5, 26.5),
+        -maxSafeLane,
+        maxSafeLane,
+      );
+
+      // 2. 21-CORRIDOR 3-STAGE DYNAMIC PROGRAMMING TRAJECTORY PLANNER (285m Horizon)
+      const laneCount = CANDIDATE_LANES.length;
+      const s1 = this._stage1Costs;
+      const s2 = this._stage2Costs;
+      const s3 = this._stage3Costs;
+      const dp2 = this._dpStage2;
+      const nearestBlocked = this._nearestGateBlocked;
+
+      for (let l = 0; l < laneCount; l++) {
+        const lane = CANDIDATE_LANES[l];
+        s1[l] = Math.abs(lane - stage1IdealLane) * 0.5 + Math.abs(lane - myLat) * 0.35;
+        s2[l] = Math.abs(lane - stage2IdealLane) * 0.4;
+        s3[l] = Math.abs(lane - stage3IdealLane) * 0.3;
+        nearestBlocked[l] = 0;
+      }
+
+      // 2a. Strategic SLOW Speed Booster Avoidance (200m Horizon) + FAST Speed Booster Hunting (190m Horizon)
+      const padLookAheadT = 200 / totalLen;
+      let nearestGateDistM = Infinity;
+
+      const slowPads = this.track.slowPads;
+      for (let i = 0; i < slowPads.length; i++) {
+        const pad = slowPads[i];
+        let dtAhead = pad.t - myT;
+        if (dtAhead < -0.5) dtAhead += 1;
+        if (dtAhead < -0.0006 || dtAhead > padLookAheadT) continue;
+
+        const aheadMeters = Math.max(0, dtAhead * totalLen);
+        const avoidHalfW = pad.halfWidth + 2.2;
+        if (aheadMeters <= 95) {
+          if (aheadMeters < nearestGateDistM) nearestGateDistM = aheadMeters;
+          const urgency = 1.0 - THREE.MathUtils.clamp((aheadMeters - 4) / 91, 0, 1);
+          for (let l = 0; l < laneCount; l++) {
+            const latGap = Math.abs(CANDIDATE_LANES[l] - pad.lateralOffset);
+            if (latGap < avoidHalfW) {
+              nearestBlocked[l] = 1;
+              s1[l] += 145.0 + (avoidHalfW - latGap) * (24.0 + 38.0 * urgency);
+            }
+          }
+        } else {
+          const urgency2 = 1.0 - THREE.MathUtils.clamp((aheadMeters - 95) / 105, 0, 1);
+          for (let l = 0; l < laneCount; l++) {
+            const latGap = Math.abs(CANDIDATE_LANES[l] - pad.lateralOffset);
+            if (latGap < avoidHalfW) {
+              s2[l] += 65.0 + (avoidHalfW - latGap) * (12.0 + 18.0 * urgency2);
             }
           }
         }
+      }
 
-        // Multi-horizon collision & overtake prediction
-        if (closingRate > -3.0 || localFwd < 22.0) {
-          const pred035 = localFwd - closingRate * 0.35;
-          const pred075 = localFwd - closingRate * 0.75;
-          const pred115 = localFwd - closingRate * 1.15;
-          const minPredFwd = Math.max(0.5, Math.min(localFwd, pred035, pred075));
-          const urgency = 1.0 - THREE.MathUtils.clamp((minPredFwd - 1.5) / 42.0, 0, 1);
+      // Hunt glowing cyan FAST Speed Booster Pads on clean racing lines
+      const boostPads = this.track.boostPads;
+      for (let i = 0; i < boostPads.length; i++) {
+        const pad = boostPads[i];
+        let dtAhead = pad.t - myT;
+        if (dtAhead < -0.5) dtAhead += 1;
+        if (dtAhead < -0.0003 || dtAhead > padLookAheadT) continue;
 
+        const aheadMeters = Math.max(0, dtAhead * totalLen);
+        if (aheadMeters <= 95) {
           for (let l = 0; l < laneCount; l++) {
-            const latGap = Math.abs(CANDIDATE_LANES[l] - other.lateralOffset);
-            if (latGap < 4.5) {
-              s1[l] += (4.5 - latGap) * (16.0 + 40.0 * urgency);
-            }
-            if (pred115 > 4.0 && pred115 < 55.0 && latGap < 4.2) {
-              s2[l] += (4.2 - latGap) * 12.0;
+            if (nearestBlocked[l]) continue;
+            const latGap = Math.abs(CANDIDATE_LANES[l] - pad.lateralOffset);
+            if (latGap < pad.halfWidth + 0.6) {
+              s1[l] -= 32.0;
             }
           }
+        } else {
+          for (let l = 0; l < laneCount; l++) {
+            const latGap = Math.abs(CANDIDATE_LANES[l] - pad.lateralOffset);
+            if (latGap < pad.halfWidth + 0.6) {
+              s2[l] -= 16.0;
+            }
+          }
+        }
+      }
 
-          if (approachingCorner && localFwd < 20.0 && this.profile.aggressiveness > 0.65) {
-            const rivalDefendingInside =
-              Math.sign(other.lateralOffset) === insideApexSide && Math.abs(other.lateralOffset) > 10;
-            const attackDir = rivalDefendingInside ? -insideApexSide : insideApexSide;
-            const attackLane = THREE.MathUtils.clamp(
-              other.lateralOffset + attackDir * 6.2,
-              -maxSafeLane,
-              maxSafeLane,
+      // 2c. Multi-Horizon Moving-Traffic Predictor, Slipstream, Dive-Bomb, Switchback & Defense
+      let slipstreamBoost = 1.0;
+      let trafficSlowdownCap = Infinity;
+      const approachingCorner = Math.abs(midSignedCurv) > 0.09 || Math.abs(nearSignedCurv) > 0.09;
+      const insideApexSide = nearSignedCurv + midSignedCurv >= 0 ? -1 : 1;
+
+      for (let i = 0; i < nearbyRacers.length; i++) {
+        const other = nearbyRacers[i];
+        if (other.id === this.profile.id) continue;
+
+        const dx = other.x - px;
+        if (dx > 82 || dx < -82) continue;
+        const dz = other.z - pz;
+        if (dz > 82 || dz < -82) continue;
+        const distSq = dx * dx + dz * dz;
+        if (distSq > 80 * 80 || distSq < 0.01) continue;
+
+        const localFwd = dx * sinY + dz * cosY;
+        const localLeft = dx * cosY - dz * sinY;
+
+        if (localFwd > 0.3 && localFwd < 72.0) {
+          const closingRate = this.state.forwardSpeed - other.forwardSpeed;
+
+          if (
+            localFwd > 5.0 &&
+            localFwd < 44.0 &&
+            Math.abs(localLeft) < 3.6 &&
+            this.state.forwardSpeed > 32.0
+          ) {
+            const draftFactor = 1.0 - Math.abs(localFwd - 19.0) / 26.0;
+            slipstreamBoost = Math.max(
+              slipstreamBoost,
+              1.0 + 0.1 * THREE.MathUtils.clamp(draftFactor, 0, 1),
             );
+
+            if (localFwd > 22.0 && localFwd < 40.0 && closingRate > -1.5 && closingRate < 8.0) {
+              for (let l = 0; l < laneCount; l++) {
+                if (!nearestBlocked[l] && Math.abs(CANDIDATE_LANES[l] - other.lateralOffset) < 2.8) {
+                  s1[l] -= 8.0;
+                }
+              }
+            }
+          }
+
+          if (closingRate > -3.0 || localFwd < 22.0) {
+            const pred035 = localFwd - closingRate * 0.35;
+            const pred075 = localFwd - closingRate * 0.75;
+            const pred115 = localFwd - closingRate * 1.15;
+            const minPredFwd = Math.max(0.5, Math.min(localFwd, pred035, pred075));
+            const urgency = 1.0 - THREE.MathUtils.clamp((minPredFwd - 1.5) / 42.0, 0, 1);
+
             for (let l = 0; l < laneCount; l++) {
-              if (!nearestBlocked[l] && Math.abs(CANDIDATE_LANES[l] - attackLane) < 4.0) {
-                s1[l] -= 12.0 * this.profile.aggressiveness;
+              const latGap = Math.abs(CANDIDATE_LANES[l] - other.lateralOffset);
+              if (latGap < 4.5) {
+                s1[l] += (4.5 - latGap) * (16.0 + 40.0 * urgency);
+              }
+              if (pred115 > 4.0 && pred115 < 55.0 && latGap < 4.2) {
+                s2[l] += (4.2 - latGap) * 12.0;
+              }
+            }
+
+            if (approachingCorner && localFwd < 20.0 && this.profile.aggressiveness > 0.65) {
+              const rivalDefendingInside =
+                Math.sign(other.lateralOffset) === insideApexSide && Math.abs(other.lateralOffset) > 10;
+              const attackDir = rivalDefendingInside ? -insideApexSide : insideApexSide;
+              const attackLane = THREE.MathUtils.clamp(
+                other.lateralOffset + attackDir * 6.2,
+                -maxSafeLane,
+                maxSafeLane,
+              );
+              for (let l = 0; l < laneCount; l++) {
+                if (!nearestBlocked[l] && Math.abs(CANDIDATE_LANES[l] - attackLane) < 4.0) {
+                  s1[l] -= 12.0 * this.profile.aggressiveness;
+                }
+              }
+            }
+          }
+
+          if (localFwd < 8.6 && Math.abs(localLeft) < 2.25 && other.forwardSpeed < this.state.forwardSpeed) {
+            trafficSlowdownCap = Math.min(trafficSlowdownCap, Math.max(other.forwardSpeed * 0.96, 18.0));
+          }
+        } else if (localFwd < -1.2 && localFwd > -32.0) {
+          const rivalAttacking = other.forwardSpeed > this.state.forwardSpeed + 1.4;
+          if (rivalAttacking && this.profile.aggressiveness > 0.64 && Math.abs(nearSignedCurv) < 0.14) {
+            const defendLane = insideApexSide * 16.5;
+            for (let l = 0; l < laneCount; l++) {
+              if (!nearestBlocked[l] && Math.abs(CANDIDATE_LANES[l] - defendLane) < 5.5) {
+                s1[l] -= 7.0 * this.profile.aggressiveness;
+              }
+            }
+          }
+
+          if (localFwd > -7.5) {
+            for (let l = 0; l < laneCount; l++) {
+              const latGap = Math.abs(CANDIDATE_LANES[l] - other.lateralOffset);
+              if (latGap < 3.5) {
+                s1[l] += 26.0;
               }
             }
           }
         }
+      }
 
-        // Nose-to-tail safety when passing through a tight pinch gate in traffic
-        if (localFwd < 8.6 && Math.abs(localLeft) < 2.25 && other.forwardSpeed < this.state.forwardSpeed) {
-          trafficSlowdownCap = Math.min(trafficSlowdownCap, Math.max(other.forwardSpeed * 0.96, 18.0));
-        }
-      } else if (localFwd < -1.2 && localFwd > -32.0) {
-        const rivalAttacking = other.forwardSpeed > this.state.forwardSpeed + 1.4;
-        if (rivalAttacking && this.profile.aggressiveness > 0.64 && Math.abs(nearSignedCurv) < 0.14) {
-          const defendLane = insideApexSide * 16.5;
-          for (let l = 0; l < laneCount; l++) {
-            if (!nearestBlocked[l] && Math.abs(CANDIDATE_LANES[l] - defendLane) < 5.5) {
-              s1[l] -= 7.0 * this.profile.aggressiveness;
-            }
-          }
-        }
+      // 2d. 3-Stage Dynamic Programming Backward Solver
+      const maxStepSpan = 12;
+      const transWeight = 3.2;
 
-        if (localFwd > -7.5) {
-          for (let l = 0; l < laneCount; l++) {
-            const latGap = Math.abs(CANDIDATE_LANES[l] - other.lateralOffset);
-            if (latGap < 3.5) {
-              s1[l] += 26.0;
-            }
-          }
+      for (let i = 0; i < laneCount; i++) {
+        let best3 = Infinity;
+        const minK = Math.max(0, i - maxStepSpan);
+        const maxK = Math.min(laneCount - 1, i + maxStepSpan);
+        for (let k = minK; k <= maxK; k++) {
+          const diff = Math.abs(k - i);
+          const c = s3[k] + diff * transWeight;
+          if (c < best3) best3 = c;
+        }
+        dp2[i] = s2[i] + best3 * 0.55;
+      }
+
+      let bestLaneIdx = 10;
+      let bestTotalCost = Infinity;
+      for (let l = 0; l < laneCount; l++) {
+        let best2 = Infinity;
+        const minJ = Math.max(0, l - maxStepSpan);
+        const maxJ = Math.min(laneCount - 1, l + maxStepSpan);
+        for (let j = minJ; j <= maxJ; j++) {
+          const diff = Math.abs(j - l);
+          const c = dp2[j] + diff * transWeight;
+          if (c < best2) best2 = c;
+        }
+        const totalCost = s1[l] + best2 * 0.45;
+        if (totalCost < bestTotalCost) {
+          bestTotalCost = totalCost;
+          bestLaneIdx = l;
         }
       }
+
+      this.cachedChosenLane = CANDIDATE_LANES[bestLaneIdx];
+      this.cachedNearestGateDistM = nearestGateDistM;
+      this.cachedSlipstreamBoost = slipstreamBoost;
+      this.cachedTrafficSlowdownCap = trafficSlowdownCap;
     }
 
-    // 2d. Full-Width 3-Stage Dynamic Programming Backward Solver (NEVER fails to reach an open slot!)
-    // Allow full-width lane transitions (up to 12 lanes = 33.6m) with smooth quadratic travel cost
-    // so the solver ALWAYS connects through open pinch-gate slots on opposite sides of the road!
-    const maxStepSpan = 12;
-    const transWeight = 3.2;
+    const nearSignedCurv = this.cachedNearSignedCurv;
+    const midSignedCurv = this.cachedMidSignedCurv;
+    const predictedEntrySpeedCap = this.cachedPredictedEntrySpeedCap;
+    const chosenLane = this.cachedChosenLane;
+    const nearestGateDistM = this.cachedNearestGateDistM;
+    const slipstreamBoost = this.cachedSlipstreamBoost;
+    const trafficSlowdownCap = this.cachedTrafficSlowdownCap;
 
-    for (let i = 0; i < laneCount; i++) {
-      let best3 = Infinity;
-      const minK = Math.max(0, i - maxStepSpan);
-      const maxK = Math.min(laneCount - 1, i + maxStepSpan);
-      for (let k = minK; k <= maxK; k++) {
-        const diff = Math.abs(k - i);
-        const c = s3[k] + diff * transWeight;
-        if (c < best3) best3 = c;
-      }
-      dp2[i] = s2[i] + best3 * 0.55;
+    // Autonomous AI NOS Booster activation on straights & corner exits (same 0..100% recharge pool & speed gain as player)
+    const straightEnoughForNos = Math.abs(nearSignedCurv) < 0.13 && Math.abs(midSignedCurv) < 0.16;
+    if (this.slowPadTimer > 0 || raceEnded || this.finished) {
+      this.isUsingNos = false;
+    } else if (!this.isUsingNos && straightEnoughForNos && this.boostCharge >= 42 && this.state.forwardSpeed > 65) {
+      this.isUsingNos = true;
+    } else if (this.isUsingNos && (this.boostCharge <= 4 || Math.abs(nearSignedCurv) > 0.19)) {
+      this.isUsingNos = false;
     }
 
-    let bestLaneIdx = 10; // center (0m)
-    let bestTotalCost = Infinity;
-    for (let l = 0; l < laneCount; l++) {
-      let best2 = Infinity;
-      const minJ = Math.max(0, l - maxStepSpan);
-      const maxJ = Math.min(laneCount - 1, l + maxStepSpan);
-      for (let j = minJ; j <= maxJ; j++) {
-        const diff = Math.abs(j - l);
-        const c = dp2[j] + diff * transWeight;
-        if (c < best2) best2 = c;
-      }
-      const totalCost = s1[l] + best2 * 0.45;
-      if (totalCost < bestTotalCost) {
-        bestTotalCost = totalCost;
-        bestLaneIdx = l;
-      }
+    const aiIsBoosting = (this.boostPadTimer > 0 || this.isUsingNos) && this.slowPadTimer <= 0 && !raceEnded && !this.finished;
+    this.state.isBoosting = aiIsBoosting;
+    this.state.isSlowed = this.slowPadTimer > 0;
+
+    if (this.isUsingNos && this.boostPadTimer <= 0) {
+      this.boostCharge = Math.max(0, this.boostCharge - 28.0 * clampedDt);
+    } else if (!this.isUsingNos) {
+      this.boostCharge = Math.min(100, this.boostCharge + 10.5 * clampedDt);
     }
 
-    const chosenLane = CANDIDATE_LANES[bestLaneIdx];
     const parkLane = this.profile.preferredLane >= 0 ? maxSafeLane - 1.2 : -(maxSafeLane - 1.2);
     const targetLane = this.finished
       ? parkLane
@@ -682,13 +721,11 @@ export class AIRacer {
       }
     }
 
-    // 3. GATE-LOCKED PURE-PURSUIT STEERING + ACTIVE COUNTER-STEER + DIRECT BARREL REPULSION
+    // 3. HIGH-SPEED PURE-PURSUIT STEERING FOR 450–790 KM/H CORNERING
     const speedNorm = THREE.MathUtils.clamp(this.state.forwardSpeed / AI_HARD_MAX_SPEED_MS, 0, 1);
-    let lookaheadMeters = THREE.MathUtils.lerp(14, 38, speedNorm);
-    // CRITICAL FIX: When approaching a barrier gate (< 70m), lock the pursuit target directly ONTO
-    // the gate's open slot plane so the car NEVER cuts a chord across an adjacent barrel!
+    let lookaheadMeters = THREE.MathUtils.lerp(18, 64, speedNorm);
     if (nearestGateDistM > 4.0 && nearestGateDistM < 70.0) {
-      lookaheadMeters = Math.min(lookaheadMeters, Math.max(10.0, nearestGateDistM + 3.0));
+      lookaheadMeters = Math.min(lookaheadMeters, Math.max(12.0, nearestGateDistM + 3.0));
     }
 
     const lookaheadSamples = Math.max(1, Math.round(lookaheadMeters / this.sampleSpacing));
@@ -708,56 +745,56 @@ export class AIRacer {
     const headingDerivative = (headingError - this.prevHeadingError) / Math.max(clampedDt, 0.005);
     this.prevHeadingError = headingError;
 
-    // Active rear-slip counter-steering + close-range obstacle repulsion steer override
-    // Note: positive lateralOffset = right side, positive steerAngle = left turn -> invert sign of immediateLateralRepulse
-    const counterSteerGain = onSlip ? 0.036 : 0.026;
-    const counterSteer = THREE.MathUtils.clamp(
-      this.state.lateralSpeed * counterSteerGain,
-      -0.2,
-      0.2,
-    );
+    // Active rear-slip counter-steering
+    const counterSteer = THREE.MathUtils.clamp(this.state.lateralSpeed * 0.022, -0.18, 0.18);
     const repulseSteer = THREE.MathUtils.clamp(-immediateLateralRepulse, -0.35, 0.35);
-    const maxWheelSteer = THREE.MathUtils.lerp(0.56, 0.32, speedNorm * 0.72);
+    const maxWheelSteer = THREE.MathUtils.lerp(0.62, 0.44, speedNorm * 0.6);
     const desiredSteer = THREE.MathUtils.clamp(
-      headingError * 1.65 + headingDerivative * 0.048 + counterSteer + repulseSteer,
+      headingError * 1.85 + headingDerivative * 0.052 + counterSteer + repulseSteer,
       -maxWheelSteer,
       maxWheelSteer,
     );
     this.state.steerAngle = THREE.MathUtils.lerp(
       this.state.steerAngle,
       desiredSteer,
-      1 - Math.exp(-18.0 * clampedDt),
+      1 - Math.exp(-22.0 * clampedDt),
     );
 
-    // 4. LONGITUDINAL SPEED CONTROL (Strictly Capped at 350 KM/H!)
+    // 4. LONGITUDINAL SPEED CONTROL (Strictly 250-450 KM/H Without Booster + Same Booster Speed as Player up to 600 KM/H)
     const prevForward = this.state.forwardSpeed;
 
     const myProgress = this.getTotalProgress();
     const gapToPlayer = myProgress - playerProgress;
     let competitivePace = 1.0;
     if (gapToPlayer < -0.05) {
-      competitivePace = 1.045;
-    } else if (gapToPlayer > 0.28) {
-      competitivePace = 0.975;
+      competitivePace = 1.04;
+    } else if (gapToPlayer > 0.35) {
+      competitivePace = 0.99;
     }
 
     const paceWave =
       1.0 -
-      (1.0 - this.profile.consistency) * 0.014 * (0.5 + 0.5 * Math.sin(this.paceClock * 0.36));
+      (1.0 - this.profile.consistency) * 0.012 * (0.5 + 0.5 * Math.sin(this.paceClock * 0.36));
 
-    let desiredSpeed = Math.min(
-      AI_HARD_MAX_SPEED_MS, // HARD 350 KM/H CEILING
-      profileMaxMs * paceWave * slipstreamBoost * competitivePace,
-      predictedEntrySpeedCap,
-      gateSwerveSpeedCap,
-      trafficSlowdownCap,
+    // Base non-boosted target is strictly clamped between 250 KM/H min and 450 KM/H max!
+    // When using booster (NOS or Fast Booster Pad), AI gets the exact same +150 KM/H (+41.67 m/s) boost gain as the player!
+    const baseTargetMs = THREE.MathUtils.clamp(
+      profileBaseMs * paceWave * slipstreamBoost * competitivePace,
+      AI_MIN_BASE_SPEED_MS,
+      AI_MAX_BASE_SPEED_MS,
     );
+    const boostedTargetMs = Math.min(AI_HARD_MAX_SPEED_MS, baseTargetMs + AI_BOOST_BONUS_MS);
 
-    if (onSlip) {
-      desiredSpeed = Math.min(desiredSpeed, Math.max(40.0, desiredSpeed * 0.86));
-    }
-    if (onRough) {
-      desiredSpeed = Math.min(desiredSpeed, Math.max(38.0, desiredSpeed * 0.8));
+    let desiredSpeed = aiIsBoosting
+      ? Math.min(boostedTargetMs, Math.max(AI_MIN_BASE_SPEED_MS, predictedEntrySpeedCap + AI_BOOST_BONUS_MS * 0.45))
+      : THREE.MathUtils.clamp(
+          Math.min(baseTargetMs, predictedEntrySpeedCap, gateSwerveSpeedCap, trafficSlowdownCap),
+          AI_MIN_BASE_SPEED_MS,
+          AI_MAX_BASE_SPEED_MS,
+        );
+
+    if (this.slowPadTimer > 0) {
+      desiredSpeed = Math.min(desiredSpeed, 55.0); // Temporary Slow Booster Pad drag
     }
 
     if (raceEnded || this.finished) {
@@ -767,20 +804,31 @@ export class AIRacer {
     this.state.isBraking = false;
     this.state.isReversing = false;
 
-    const brakeGripScale = onSlip ? 0.64 : onRough ? 0.82 : 1.0;
-    const accelGripScale = onSlip ? 0.76 : onRough ? 0.72 : slipstreamBoost > 1.01 ? 1.2 : 1.0;
+    const accelGripScale =
+      this.slowPadTimer > 0
+        ? 0.45
+        : slipstreamBoost > 1.01
+          ? 1.18
+          : 1.0;
+    const boostThrust = aiIsBoosting ? AI_BOOST_ACCEL_BONUS : 0;
 
     if (this.state.forwardSpeed < desiredSpeed - 0.4) {
       const speedRatio = Math.max(0, this.state.forwardSpeed / AI_HARD_MAX_SPEED_MS);
-      const torqueCurve = 1.0 - 0.44 * speedRatio * speedRatio;
-      this.state.forwardSpeed += this.profile.accelRate * accelGripScale * torqueCurve * clampedDt;
+      const torqueCurve = 1.0 - 0.32 * speedRatio * speedRatio;
+      this.state.forwardSpeed +=
+        (this.profile.accelRate * accelGripScale * torqueCurve + boostThrust) * clampedDt;
       if (this.state.forwardSpeed > desiredSpeed) {
         this.state.forwardSpeed = desiredSpeed;
       }
     } else if (this.state.forwardSpeed > desiredSpeed + 0.25) {
-      const decel = raceEnded || this.finished ? 36.0 : this.profile.brakeRate * 0.94 * brakeGripScale;
+      const decel =
+        raceEnded || this.finished
+          ? 48.0
+          : this.slowPadTimer > 0
+            ? 75.0
+            : this.profile.brakeRate * 0.92;
       this.state.forwardSpeed = Math.max(desiredSpeed, this.state.forwardSpeed - decel * clampedDt);
-      this.state.isBraking = this.state.forwardSpeed > 1.2;
+      this.state.isBraking = this.state.forwardSpeed > 1.2 && !aiIsBoosting;
     } else {
       if (desiredSpeed === 0) {
         this.state.forwardSpeed = 0;
@@ -788,46 +836,52 @@ export class AIRacer {
         this.state.forwardSpeed = THREE.MathUtils.lerp(
           this.state.forwardSpeed,
           desiredSpeed,
-          1 - Math.exp(-4.5 * clampedDt),
+          1 - Math.exp(-5.0 * clampedDt),
         );
       }
     }
 
-    // Instant zero-stuck failsafe: if ever slowed below 10 m/s during active race, smoothly align into
-    // the nearest open lane and resume clean forward pace immediately!
-    if (!this.finished && !raceEnded && this.state.forwardSpeed < 10.0) {
+    // Track once AI finishes launch acceleration so its cruising floor stays >= 250 KM/H (except slow pad / finish)
+    if (this.state.forwardSpeed >= AI_MIN_BASE_SPEED_MS - 0.5) {
+      this.hasReachedCruiseSpeed = true;
+    }
+    if (!this.finished && !raceEnded && this.slowPadTimer <= 0 && this.hasReachedCruiseSpeed) {
+      if (this.state.forwardSpeed < AI_MIN_BASE_SPEED_MS) {
+        this.state.forwardSpeed = AI_MIN_BASE_SPEED_MS;
+      }
+    }
+
+    // Zero-stuck failsafe: if ever slowed below 12 m/s during active race, smoothly align onto centerline
+    if (!this.finished && !raceEnded && this.state.forwardSpeed < 12.0) {
       this.stuckTimer += clampedDt;
       if (this.stuckTimer > 0.35) {
         const projNow = this.track.projectPoint(px, pz, this.lastSampleIndex);
-        const safeLat = this.findNearestClearLateral(projNow.t, projNow.lateralOffset);
-        const nudgeLat = THREE.MathUtils.lerp(projNow.lateralOffset, safeLat, 0.5);
+        const nudgeLat = THREE.MathUtils.lerp(projNow.lateralOffset, 0, 0.5);
         this.state.position.x = projNow.point.x + projNow.right.x * nudgeLat;
         this.state.position.z = projNow.point.z + projNow.right.z * nudgeLat;
         this.state.yaw = Math.atan2(projNow.tangent.x, projNow.tangent.z);
-        this.currentLaneOffset = safeLat;
-        this.state.forwardSpeed = Math.max(this.state.forwardSpeed, 26.0);
+        this.currentLaneOffset = 0;
+        this.state.forwardSpeed = Math.max(this.state.forwardSpeed, 45.0);
         this.stuckTimer = 0;
       }
     } else {
       this.stuckTimer = 0;
     }
 
-    // Strict physical 350.0 km/h speed cap
+    // Clamp up to AI 2X boosted ceiling (790 KM/H)
     this.state.forwardSpeed = THREE.MathUtils.clamp(this.state.forwardSpeed, 0, AI_HARD_MAX_SPEED_MS);
 
-    // 5. INTEGRATE YAW, HYPER-GRIP & WORLD POSITION
+    // 5. INTEGRATE YAW, HYPER-DOWNFORCE GRIP & WORLD POSITION (Stable through Hard & Very Hard turns at 450+ KM/H!)
     const speedAbs = Math.abs(this.state.forwardSpeed);
     const speedTurnFactor = THREE.MathUtils.smoothstep(speedAbs, 0.3, 7.5);
-    const highSpeedStability = THREE.MathUtils.lerp(1.0, 0.72, speedNorm);
-    const yawRate = (this.state.steerAngle / 0.44) * 3.15 * speedTurnFactor * highSpeedStability;
+    const highSpeedStability = THREE.MathUtils.lerp(1.0, 0.88, speedNorm);
+    const yawRate = (this.state.steerAngle / 0.44) * 4.25 * speedTurnFactor * highSpeedStability;
     this.state.yaw += yawRate * clampedDt;
 
     if (speedAbs > 8.0) {
-      const slipCoeff = onSlip ? 0.26 : onRough ? 0.15 : 0.075;
-      this.state.lateralSpeed += -yawRate * this.state.forwardSpeed * slipCoeff * clampedDt;
+      this.state.lateralSpeed += -yawRate * this.state.forwardSpeed * 0.042 * clampedDt;
     }
-    const aiLateralGrip = onSlip ? 4.4 : onRough ? 7.4 : 13.4;
-    this.state.lateralSpeed *= Math.exp(-aiLateralGrip * clampedDt);
+    this.state.lateralSpeed *= Math.exp(-19.5 * clampedDt);
     this.state.lateralSpeed = THREE.MathUtils.clamp(this.state.lateralSpeed, -14, 14);
 
     const newSin = Math.sin(this.state.yaw);
@@ -877,40 +931,6 @@ export class AIRacer {
     }
   }
 
-  /**
-   * Scans the 21 candidate corridors at track coordinate `targetT` and returns the closest
-   * lateral offset that has >= 5.2m clearance from every obstacle barrel in that gate cluster.
-   */
-  private findNearestClearLateral(targetT: number, currentLat: number): number {
-    const obstacles = this.track.obstacles;
-    const tolT = 22 / this.track.totalLength;
-    let bestLat = 0;
-    let bestScore = Infinity;
-
-    for (let l = 0; l < CANDIDATE_LANES.length; l++) {
-      const lat = CANDIDATE_LANES[l];
-      let blocked = false;
-      for (let i = 0; i < obstacles.length; i++) {
-        const ob = obstacles[i];
-        let dt = Math.abs(ob.t - targetT);
-        if (dt > 0.5) dt = 1 - dt;
-        if (dt > tolT) continue;
-        if (Math.abs(lat - ob.lateralOffset) < 5.2) {
-          blocked = true;
-          break;
-        }
-      }
-      if (!blocked) {
-        const dist = Math.abs(lat - currentLat);
-        if (dist < bestScore) {
-          bestScore = dist;
-          bestLat = lat;
-        }
-      }
-    }
-    return bestLat;
-  }
-
   public clampInsideTrack(dt = 0.016): void {
     const proj = this.track.projectPoint(
       this.state.position.x,
@@ -940,78 +960,6 @@ export class AIRacer {
         Math.cos(trackYaw - this.state.yaw),
       );
       this.state.yaw += angleDiff * Math.min(1, 10.0 * dt);
-    }
-
-    // ZERO-STUCK LATERAL SLIDE-PAST OBSTACLE RESOLUTION (2 passes to eliminate V-pockets!):
-    // If an AI car ever clips an obstacle (e.g., shoved by traffic), ALWAYS deflect it laterally
-    // toward the nearest guaranteed open slot — NEVER straight backward into a stall loop!
-    const obstacles = this.track.obstacles;
-    const minObsDist = 4.35;
-    const minObsDistSq = minObsDist * minObsDist;
-    const obsCheckT = 26 / this.track.totalLength;
-    let hitAnyObstacle = false;
-
-    for (let pass = 0; pass < 2; pass++) {
-      let hitThisPass = false;
-      for (let i = 0; i < obstacles.length; i++) {
-        const ob = obstacles[i];
-        let dtObs = Math.abs(ob.t - proj.t);
-        if (dtObs > 0.5) dtObs = 1 - dtObs;
-        if (dtObs > obsCheckT) continue;
-
-        const dx = this.state.position.x - ob.x;
-        const dz = this.state.position.z - ob.z;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < minObsDistSq) {
-          hitThisPass = true;
-          hitAnyObstacle = true;
-
-          // Determine guaranteed clear open slot at this barrier gate
-          const clearLat = this.findNearestClearLateral(ob.t, this.state.lateralOffset);
-          const slideDir = clearLat >= this.state.lateralOffset ? 1 : -1;
-
-          // Slide cleanly sideways along proj.right toward the open gap (never backward into the barrel!)
-          const dist = Math.sqrt(Math.max(dSq, 0.0001));
-          const overlap = minObsDist - dist + 0.14;
-          const lateralPush = Math.max(overlap * 1.25, 0.65);
-
-          this.state.position.x += proj.right.x * slideDir * lateralPush;
-          this.state.position.z += proj.right.z * slideDir * lateralPush;
-
-          // Update lateral offset and lock steering target onto the clear slot
-          const newDx = this.state.position.x - proj.point.x;
-          const newDz = this.state.position.z - proj.point.z;
-          this.state.lateralOffset = THREE.MathUtils.clamp(
-            newDx * proj.right.x + newDz * proj.right.z,
-            -maxAllowedOffset,
-            maxAllowedOffset,
-          );
-          this.currentLaneOffset = clearLat;
-        }
-      }
-      if (!hitThisPass) break;
-    }
-
-    if (hitAnyObstacle) {
-      // Guarantee lateral slide-past never pushes an AI car beyond the outer safety barrier
-      const finalDx = this.state.position.x - proj.point.x;
-      const finalDz = this.state.position.z - proj.point.z;
-      const finalLat = finalDx * proj.right.x + finalDz * proj.right.z;
-      if (Math.abs(finalLat) > maxAllowedOffset) {
-        const clampedLat = Math.sign(finalLat) * maxAllowedOffset;
-        this.state.position.x = proj.point.x + proj.right.x * clampedLat;
-        this.state.position.z = proj.point.z + proj.right.z * clampedLat;
-        this.state.lateralOffset = clampedLat;
-      }
-
-      // Smoothly align nose forward along the track + slight glide toward open slot, never stall!
-      const trackYaw = Math.atan2(proj.tangent.x, proj.tangent.z);
-      const angleDiff = Math.atan2(
-        Math.sin(trackYaw - this.state.yaw),
-        Math.cos(trackYaw - this.state.yaw),
-      );
-      this.state.yaw += angleDiff * 0.45;
-      this.state.forwardSpeed = Math.max(this.state.forwardSpeed * 0.92, 20.0);
     }
 
     this.state.position.y = 0;

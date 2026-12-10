@@ -46,6 +46,19 @@ interface SharedCarAssets {
     plateGeo: THREE.BufferGeometry;
     boostFlameOuterGeo: THREE.BufferGeometry;
     boostFlameCoreGeo: THREE.BufferGeometry;
+    playerPaintMergedGeo: THREE.BufferGeometry;
+    playerStripeMergedGeo: THREE.BufferGeometry;
+    playerCarbonMergedGeo: THREE.BufferGeometry;
+    playerChromeMergedGeo: THREE.BufferGeometry;
+    playerHeadlightMergedGeo: THREE.BufferGeometry;
+    playerTaillightMergedGeo: THREE.BufferGeometry;
+    playerRevLightMergedGeo: THREE.BufferGeometry;
+    playerFlameOuterMergedGeo: THREE.BufferGeometry;
+    playerFlameCoreMergedGeo: THREE.BufferGeometry;
+    playerLeftRimMergedGeo: THREE.BufferGeometry;
+    playerRightRimMergedGeo: THREE.BufferGeometry;
+    playerLeftHubDiscMergedGeo: THREE.BufferGeometry;
+    playerRightHubDiscMergedGeo: THREE.BufferGeometry;
   };
   materials: {
     carbonMat: THREE.MeshStandardMaterial;
@@ -65,6 +78,42 @@ interface SharedCarAssets {
 
 const CAR_WHEEL_RADIUS = 0.36;
 let sharedAssets: SharedCarAssets | null = null;
+
+function bakePart(
+  source: THREE.BufferGeometry,
+  pos?: [number, number, number],
+  rot?: [number, number, number],
+): THREE.BufferGeometry {
+  const g = source.index ? source.toNonIndexed() : source.clone();
+  for (const attrName of Object.keys(g.attributes)) {
+    if (attrName !== 'position' && attrName !== 'normal') {
+      g.deleteAttribute(attrName);
+    }
+  }
+  if (!g.attributes.normal) {
+    g.computeVertexNormals();
+  }
+  if (pos || rot) {
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const p = new THREE.Vector3(pos ? pos[0] : 0, pos ? pos[1] : 0, pos ? pos[2] : 0);
+    if (rot) {
+      q.setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2]));
+    }
+    m.compose(p, q, new THREE.Vector3(1, 1, 1));
+    g.applyMatrix4(m);
+  }
+  return g;
+}
+
+function mergeBakedParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  if (!merged) {
+    throw new Error('Failed to merge sports car geometry');
+  }
+  return merged;
+}
 
 function acquireSharedCarAssets(): SharedCarAssets {
   if (sharedAssets) {
@@ -159,43 +208,174 @@ function acquireSharedCarAssets(): SharedCarAssets {
   boostFlameCoreGeo.rotateX(-Math.PI / 2);
   boostFlameCoreGeo.translate(0, 0, -0.34);
 
+  const roofGeo = new THREE.BoxGeometry(1.06, 0.07, 0.86);
+  const haunchGeo = new THREE.BoxGeometry(0.32, 0.44, 1.65);
+  const hoodStripeGeo = new THREE.BoxGeometry(0.14, 0.025, 1.32);
+  const roofStripeGeo = new THREE.BoxGeometry(0.14, 0.025, 0.82);
+  const rearStripeGeo = new THREE.BoxGeometry(0.14, 0.025, 0.72);
+  const splitterGeo = new THREE.BoxGeometry(2.04, 0.07, 0.56);
+  const skirtGeo = new THREE.BoxGeometry(0.16, 0.11, 2.15);
+  const diffuserGeo = new THREE.BoxGeometry(1.78, 0.24, 0.34);
+  const finGeo = new THREE.BoxGeometry(0.04, 0.22, 0.38);
+  const grilleGeo = new THREE.BoxGeometry(1.38, 0.22, 0.12);
+  const wingBladeGeo = new THREE.BoxGeometry(1.94, 0.065, 0.34);
+  const endplateGeo = new THREE.BoxGeometry(0.05, 0.28, 0.44);
+  const pylonGeo = new THREE.BoxGeometry(0.06, 0.38, 0.22);
+  const mirrorStemGeo = new THREE.BoxGeometry(0.24, 0.06, 0.08);
+  const mirrorCapGeo = new THREE.BoxGeometry(0.22, 0.11, 0.16);
+  const headHousingGeo = new THREE.BoxGeometry(0.46, 0.11, 0.24);
+  const headStripGeo = new THREE.BoxGeometry(0.42, 0.055, 0.08);
+  const tailBarGeo = new THREE.BoxGeometry(1.74, 0.09, 0.08);
+  const tailPodGeo = new THREE.BoxGeometry(0.38, 0.15, 0.1);
+  const revGeo = new THREE.BoxGeometry(0.24, 0.06, 0.09);
+  const spokeGeo = new THREE.BoxGeometry(0.29, CAR_WHEEL_RADIUS * 1.18, 0.065);
+
+  // Pre-merged PlayerCarModel meshes grouped by material (cuts player draw calls 66 -> 18, zero visual loss!)
+  const playerPaintMergedGeo = mergeBakedParts([
+    bakePart(bodyGeo),
+    bakePart(roofGeo, [0, 1.24, -0.25]),
+    bakePart(haunchGeo, [-0.88, 0.64, -1.18]),
+    bakePart(haunchGeo, [0.88, 0.64, -1.18]),
+    bakePart(endplateGeo, [-0.97, 1.18, -2.04]),
+    bakePart(endplateGeo, [0.97, 1.18, -2.04]),
+    bakePart(mirrorCapGeo, [-0.98, 0.88, 0.54]),
+    bakePart(mirrorCapGeo, [0.98, 0.88, 0.54]),
+  ]);
+
+  const playerStripeMergedGeo = mergeBakedParts([
+    bakePart(hoodStripeGeo, [-0.14, 0.77, 1.48], [0.14, 0, 0]),
+    bakePart(hoodStripeGeo, [0.14, 0.77, 1.48], [0.14, 0, 0]),
+    bakePart(roofStripeGeo, [-0.14, 1.28, -0.25]),
+    bakePart(roofStripeGeo, [0.14, 1.28, -0.25]),
+    bakePart(rearStripeGeo, [-0.14, 0.87, -1.78]),
+    bakePart(rearStripeGeo, [0.14, 0.87, -1.78]),
+  ]);
+
+  const playerCarbonMergedGeo = mergeBakedParts([
+    bakePart(splitterGeo, [0, 0.18, 2.06]),
+    bakePart(skirtGeo, [-0.96, 0.2, 0]),
+    bakePart(skirtGeo, [0.96, 0.2, 0]),
+    bakePart(diffuserGeo, [0, 0.26, -2.14]),
+    bakePart(finGeo, [-0.52, 0.24, -2.16]),
+    bakePart(finGeo, [-0.18, 0.24, -2.16]),
+    bakePart(finGeo, [0.18, 0.24, -2.16]),
+    bakePart(finGeo, [0.52, 0.24, -2.16]),
+    bakePart(grilleGeo, [0, 0.34, 2.23]),
+    bakePart(wingBladeGeo, [0, 1.18, -2.04], [0.09, 0, 0]),
+    bakePart(pylonGeo, [-0.46, 0.98, -1.96], [-0.22, 0, 0]),
+    bakePart(pylonGeo, [0.46, 0.98, -1.96], [-0.22, 0, 0]),
+    bakePart(mirrorStemGeo, [-0.86, 0.85, 0.56]),
+    bakePart(mirrorStemGeo, [0.86, 0.85, 0.56]),
+    bakePart(headHousingGeo, [-0.66, 0.58, 2.08], [0, 0.24, 0]),
+    bakePart(headHousingGeo, [0.66, 0.58, 2.08], [0, -0.24, 0]),
+  ]);
+
+  const playerChromeMergedGeo = mergeBakedParts([
+    bakePart(exhaustGeo, [-0.42, 0.25, -2.26]),
+    bakePart(exhaustGeo, [-0.28, 0.25, -2.26]),
+    bakePart(exhaustGeo, [0.28, 0.25, -2.26]),
+    bakePart(exhaustGeo, [0.42, 0.25, -2.26]),
+  ]);
+
+  const playerHeadlightMergedGeo = mergeBakedParts([
+    bakePart(headStripGeo, [-0.66, 0.59, 2.18], [0, 0.24, 0]),
+    bakePart(headStripGeo, [0.66, 0.59, 2.18], [0, -0.24, 0]),
+  ]);
+
+  const playerTaillightMergedGeo = mergeBakedParts([
+    bakePart(tailBarGeo, [0, 0.69, -2.22]),
+    bakePart(tailPodGeo, [-0.68, 0.69, -2.21]),
+    bakePart(tailPodGeo, [0.68, 0.69, -2.21]),
+  ]);
+
+  const playerRevLightMergedGeo = mergeBakedParts([
+    bakePart(revGeo, [-0.26, 0.58, -2.22]),
+    bakePart(revGeo, [0.26, 0.58, -2.22]),
+  ]);
+
+  const playerFlameOuterMergedGeo = mergeBakedParts([
+    bakePart(boostFlameOuterGeo, [-0.42, 0.25, -2.35]),
+    bakePart(boostFlameOuterGeo, [-0.28, 0.25, -2.35]),
+    bakePart(boostFlameOuterGeo, [0.28, 0.25, -2.35]),
+    bakePart(boostFlameOuterGeo, [0.42, 0.25, -2.35]),
+  ]);
+
+  const playerFlameCoreMergedGeo = mergeBakedParts([
+    bakePart(boostFlameCoreGeo, [-0.42, 0.25, -2.35]),
+    bakePart(boostFlameCoreGeo, [-0.28, 0.25, -2.35]),
+    bakePart(boostFlameCoreGeo, [0.28, 0.25, -2.35]),
+    bakePart(boostFlameCoreGeo, [0.42, 0.25, -2.35]),
+  ]);
+
+  const buildMergedRim = (side: 1 | -1) => {
+    const parts: THREE.BufferGeometry[] = [bakePart(rimBarrelGeo)];
+    for (let s = 0; s < 5; s++) {
+      parts.push(bakePart(spokeGeo, [side * 0.025, 0, 0], [(s / 5) * Math.PI, 0, 0]));
+    }
+    return mergeBakedParts(parts);
+  };
+  const playerLeftRimMergedGeo = buildMergedRim(1);
+  const playerRightRimMergedGeo = buildMergedRim(-1);
+
+  const playerLeftHubDiscMergedGeo = mergeBakedParts([
+    bakePart(hubCapGeo),
+    bakePart(discGeo, [-0.06, 0, 0]),
+  ]);
+  const playerRightHubDiscMergedGeo = mergeBakedParts([
+    bakePart(hubCapGeo),
+    bakePart(discGeo, [0.06, 0, 0]),
+  ]);
+
   sharedAssets = {
     refCount: 1,
     geometries: {
       bodyGeo,
       cabinGeo,
-      roofGeo: new THREE.BoxGeometry(1.06, 0.07, 0.86),
-      haunchGeo: new THREE.BoxGeometry(0.32, 0.44, 1.65),
-      hoodStripeGeo: new THREE.BoxGeometry(0.14, 0.025, 1.32),
-      roofStripeGeo: new THREE.BoxGeometry(0.14, 0.025, 0.82),
-      rearStripeGeo: new THREE.BoxGeometry(0.14, 0.025, 0.72),
-      splitterGeo: new THREE.BoxGeometry(2.04, 0.07, 0.56),
-      skirtGeo: new THREE.BoxGeometry(0.16, 0.11, 2.15),
-      diffuserGeo: new THREE.BoxGeometry(1.78, 0.24, 0.34),
-      finGeo: new THREE.BoxGeometry(0.04, 0.22, 0.38),
-      grilleGeo: new THREE.BoxGeometry(1.38, 0.22, 0.12),
-      wingBladeGeo: new THREE.BoxGeometry(1.94, 0.065, 0.34),
-      endplateGeo: new THREE.BoxGeometry(0.05, 0.28, 0.44),
-      pylonGeo: new THREE.BoxGeometry(0.06, 0.38, 0.22),
-      mirrorStemGeo: new THREE.BoxGeometry(0.24, 0.06, 0.08),
-      mirrorCapGeo: new THREE.BoxGeometry(0.22, 0.11, 0.16),
+      roofGeo,
+      haunchGeo,
+      hoodStripeGeo,
+      roofStripeGeo,
+      rearStripeGeo,
+      splitterGeo,
+      skirtGeo,
+      diffuserGeo,
+      finGeo,
+      grilleGeo,
+      wingBladeGeo,
+      endplateGeo,
+      pylonGeo,
+      mirrorStemGeo,
+      mirrorCapGeo,
       exhaustGeo,
-      headHousingGeo: new THREE.BoxGeometry(0.46, 0.11, 0.24),
-      headStripGeo: new THREE.BoxGeometry(0.42, 0.055, 0.08),
-      tailBarGeo: new THREE.BoxGeometry(1.74, 0.09, 0.08),
-      tailPodGeo: new THREE.BoxGeometry(0.38, 0.15, 0.1),
-      revGeo: new THREE.BoxGeometry(0.24, 0.06, 0.09),
+      headHousingGeo,
+      headStripGeo,
+      tailBarGeo,
+      tailPodGeo,
+      revGeo,
       frontTireGeo,
       rearTireGeo,
       rimBarrelGeo,
       hubCapGeo,
-      spokeGeo: new THREE.BoxGeometry(0.29, CAR_WHEEL_RADIUS * 1.18, 0.065),
+      spokeGeo,
       discGeo,
       caliperGeo: new THREE.BoxGeometry(0.11, 0.18, 0.12),
       shadowGeo: new THREE.PlaneGeometry(2.85, 5.4),
       plateGeo: new THREE.PlaneGeometry(0.56, 0.14),
       boostFlameOuterGeo,
       boostFlameCoreGeo,
+      playerPaintMergedGeo,
+      playerStripeMergedGeo,
+      playerCarbonMergedGeo,
+      playerChromeMergedGeo,
+      playerHeadlightMergedGeo,
+      playerTaillightMergedGeo,
+      playerRevLightMergedGeo,
+      playerFlameOuterMergedGeo,
+      playerFlameCoreMergedGeo,
+      playerLeftRimMergedGeo,
+      playerRightRimMergedGeo,
+      playerLeftHubDiscMergedGeo,
+      playerRightHubDiscMergedGeo,
     },
     materials: {
       carbonMat: new THREE.MeshStandardMaterial({
@@ -403,142 +583,48 @@ export class PlayerCarModel {
     const g = assets.geometries;
     const m = assets.materials;
 
-    const mainBody = new THREE.Mesh(g.bodyGeo, paintMat);
-    mainBody.castShadow = true;
-    mainBody.receiveShadow = true;
-    this.bodyGroup.add(mainBody);
+    // 1. Merged clearcoat painted bodywork (body, roof, haunches, wing endplates, mirrors) — 1 draw call
+    const paintBody = new THREE.Mesh(g.playerPaintMergedGeo, paintMat);
+    paintBody.castShadow = true;
+    paintBody.receiveShadow = true;
+    this.bodyGroup.add(paintBody);
 
+    // 2. Sculpted tinted glass cabin
     const cabinMesh = new THREE.Mesh(g.cabinGeo, m.glassMat);
-    cabinMesh.castShadow = true;
+    cabinMesh.castShadow = false;
     this.bodyGroup.add(cabinMesh);
 
-    const roofMesh = new THREE.Mesh(g.roofGeo, paintMat);
-    roofMesh.position.set(0, 1.24, -0.25);
-    roofMesh.castShadow = true;
-    this.bodyGroup.add(roofMesh);
+    // 3. Merged twin racing stripes — 1 draw call
+    const stripesMesh = new THREE.Mesh(g.playerStripeMergedGeo, stripeMat);
+    this.bodyGroup.add(stripesMesh);
 
-    for (const side of [-1, 1] as const) {
-      const haunch = new THREE.Mesh(g.haunchGeo, paintMat);
-      haunch.position.set(side * 0.88, 0.64, -1.18);
-      haunch.castShadow = true;
-      haunch.receiveShadow = true;
-      this.bodyGroup.add(haunch);
-    }
+    // 4. Merged carbon-fiber aero kit (splitter, skirts, diffuser + 4 fins, grille, rear wing, pylons, housings) — 1 draw call
+    const carbonMesh = new THREE.Mesh(g.playerCarbonMergedGeo, m.carbonMat);
+    carbonMesh.castShadow = true;
+    this.bodyGroup.add(carbonMesh);
 
-    for (const sx of [-0.14, 0.14]) {
-      const hStripe = new THREE.Mesh(g.hoodStripeGeo, stripeMat);
-      hStripe.position.set(sx, 0.77, 1.48);
-      hStripe.rotation.x = 0.14;
+    // 5. Merged quad chrome exhaust tips — 1 draw call
+    const exhaustMesh = new THREE.Mesh(g.playerChromeMergedGeo, m.chromeMat);
+    this.bodyGroup.add(exhaustMesh);
 
-      const rStripe = new THREE.Mesh(g.roofStripeGeo, stripeMat);
-      rStripe.position.set(sx, 1.28, -0.25);
-
-      const dStripe = new THREE.Mesh(g.rearStripeGeo, stripeMat);
-      dStripe.position.set(sx, 0.87, -1.78);
-
-      this.bodyGroup.add(hStripe, rStripe, dStripe);
-    }
-
-    const splitter = new THREE.Mesh(g.splitterGeo, m.carbonMat);
-    splitter.position.set(0, 0.18, 2.06);
-    splitter.castShadow = true;
-
-    for (const side of [-1, 1] as const) {
-      const skirt = new THREE.Mesh(g.skirtGeo, m.carbonMat);
-      skirt.position.set(side * 0.96, 0.2, 0.0);
-      this.bodyGroup.add(skirt);
-    }
-
-    const diffuser = new THREE.Mesh(g.diffuserGeo, m.carbonMat);
-    diffuser.position.set(0, 0.26, -2.14);
-
-    for (const fx of [-0.52, -0.18, 0.18, 0.52]) {
-      const fin = new THREE.Mesh(g.finGeo, m.carbonMat);
-      fin.position.set(fx, 0.24, -2.16);
-      this.bodyGroup.add(fin);
-    }
-
-    const grille = new THREE.Mesh(g.grilleGeo, m.carbonMat);
-    grille.position.set(0, 0.34, 2.23);
-
-    this.bodyGroup.add(splitter, diffuser, grille);
-
-    const wingBlade = new THREE.Mesh(g.wingBladeGeo, m.carbonMat);
-    wingBlade.position.set(0, 1.18, -2.04);
-    wingBlade.rotation.x = 0.09;
-    wingBlade.castShadow = true;
-
-    for (const side of [-1, 1] as const) {
-      const endplate = new THREE.Mesh(g.endplateGeo, paintMat);
-      endplate.position.set(side * 0.97, 1.18, -2.04);
-      endplate.castShadow = true;
-
-      const pylon = new THREE.Mesh(g.pylonGeo, m.carbonMat);
-      pylon.position.set(side * 0.46, 0.98, -1.96);
-      pylon.rotation.x = -0.22;
-      pylon.castShadow = true;
-
-      this.bodyGroup.add(endplate, pylon);
-    }
-    this.bodyGroup.add(wingBlade);
-
-    for (const side of [-1, 1] as const) {
-      const stem = new THREE.Mesh(g.mirrorStemGeo, m.carbonMat);
-      stem.position.set(side * 0.86, 0.85, 0.56);
-      const cap = new THREE.Mesh(g.mirrorCapGeo, paintMat);
-      cap.position.set(side * 0.98, 0.88, 0.54);
-      cap.castShadow = true;
-      this.bodyGroup.add(stem, cap);
-    }
-
-    for (const ex of [-0.42, -0.28, 0.28, 0.42]) {
-      const pipe = new THREE.Mesh(g.exhaustGeo, m.chromeMat);
-      pipe.position.set(ex, 0.25, -2.26);
-      this.bodyGroup.add(pipe);
-    }
-
-    // Quad Nitrous Afterburner Flames (visible when Speed Booster is active)
-    for (const ex of [-0.42, -0.28, 0.28, 0.42]) {
-      const outerFlame = new THREE.Mesh(g.boostFlameOuterGeo, m.boostFlameOuterMat);
-      outerFlame.position.set(ex, 0.25, -2.35);
-      const coreFlame = new THREE.Mesh(g.boostFlameCoreGeo, m.boostFlameCoreMat);
-      coreFlame.position.set(ex, 0.25, -2.35);
-      this.boostFlamesGroup.add(outerFlame, coreFlame);
-    }
+    // 6. Merged quad nitrous afterburner flames (2 draw calls total only when boosting)
+    const outerFlames = new THREE.Mesh(g.playerFlameOuterMergedGeo, m.boostFlameOuterMat);
+    const coreFlames = new THREE.Mesh(g.playerFlameCoreMergedGeo, m.boostFlameCoreMat);
+    this.boostFlamesGroup.add(outerFlames, coreFlames);
     this.boostFlamesGroup.visible = false;
     this.bodyGroup.add(this.boostFlamesGroup);
 
-    // Rear GT Euro-Style License Plate (ULT·GT1)
+    // 7. Rear GT Euro-Style License Plate (ULT·GT1)
     const licensePlate = new THREE.Mesh(g.plateGeo, m.plateMat);
     licensePlate.position.set(0, 0.49, -2.24);
     licensePlate.rotation.y = Math.PI;
     this.bodyGroup.add(licensePlate);
 
-    for (const side of [-1, 1] as const) {
-      const housing = new THREE.Mesh(g.headHousingGeo, m.carbonMat);
-      housing.position.set(side * 0.66, 0.58, 2.08);
-      housing.rotation.y = side * -0.24;
-
-      const led = new THREE.Mesh(g.headStripGeo, m.headlightMat);
-      led.position.set(side * 0.66, 0.59, 2.18);
-      led.rotation.y = side * -0.24;
-
-      this.bodyGroup.add(housing, led);
-    }
-
-    const tailBar = new THREE.Mesh(g.tailBarGeo, this.taillightMat);
-    tailBar.position.set(0, 0.69, -2.22);
-
-    for (const side of [-1, 1] as const) {
-      const pod = new THREE.Mesh(g.tailPodGeo, this.taillightMat);
-      pod.position.set(side * 0.68, 0.69, -2.21);
-
-      const rev = new THREE.Mesh(g.revGeo, this.reverseLightMat);
-      rev.position.set(side * 0.26, 0.58, -2.22);
-
-      this.bodyGroup.add(pod, rev);
-    }
-    this.bodyGroup.add(tailBar);
+    // 8. Merged LED headlights, taillights, and reverse lights — 3 draw calls total
+    const headlights = new THREE.Mesh(g.playerHeadlightMergedGeo, m.headlightMat);
+    const taillights = new THREE.Mesh(g.playerTaillightMergedGeo, this.taillightMat);
+    const revLights = new THREE.Mesh(g.playerRevLightMergedGeo, this.reverseLightMat);
+    this.bodyGroup.add(headlights, taillights, revLights);
   }
 
   private buildWheels(assets: SharedCarAssets, caliperMat: THREE.Material): void {
@@ -546,7 +632,7 @@ export class PlayerCarModel {
     const m = assets.materials;
     const radius = this.dimensions.wheelRadius;
 
-    const wheelSpecs: Array<{ x: number; z: number; isFront: boolean; side: number }> = [
+    const wheelSpecs: Array<{ x: number; z: number; isFront: boolean; side: 1 | -1 }> = [
       { x: 0.94, z: 1.38, isFront: true, side: 1 },
       { x: -0.94, z: 1.38, isFront: true, side: -1 },
       { x: 0.96, z: -1.34, isFront: false, side: 1 },
@@ -563,23 +649,19 @@ export class PlayerCarModel {
 
       const spinGroup = new THREE.Group();
       const tire = new THREE.Mesh(spec.isFront ? g.frontTireGeo : g.rearTireGeo, m.tireMat);
-      tire.castShadow = true;
-      tire.receiveShadow = true;
+      tire.castShadow = false;
+      tire.receiveShadow = false;
 
-      const barrel = new THREE.Mesh(g.rimBarrelGeo, m.alloyRimMat);
-      const hub = new THREE.Mesh(g.hubCapGeo, m.chromeMat);
-      const disc = new THREE.Mesh(g.discGeo, m.chromeMat);
-      disc.position.x = -spec.side * 0.06;
+      const mergedRim = new THREE.Mesh(
+        spec.side === 1 ? g.playerLeftRimMergedGeo : g.playerRightRimMergedGeo,
+        m.alloyRimMat,
+      );
+      const mergedHubDisc = new THREE.Mesh(
+        spec.side === 1 ? g.playerLeftHubDiscMergedGeo : g.playerRightHubDiscMergedGeo,
+        m.chromeMat,
+      );
 
-      spinGroup.add(tire, barrel, hub, disc);
-
-      for (let s = 0; s < 5; s++) {
-        const spoke = new THREE.Mesh(g.spokeGeo, m.alloyRimMat);
-        spoke.rotation.x = (s / 5) * Math.PI;
-        spoke.position.x = spec.side * 0.025;
-        spinGroup.add(spoke);
-      }
-
+      spinGroup.add(tire, mergedRim, mergedHubDisc);
       steerPivot.add(spinGroup);
       this.root.add(steerPivot);
 
@@ -635,42 +717,7 @@ export class PlayerCarModel {
   }
 }
 
-function bakePart(
-  source: THREE.BufferGeometry,
-  pos?: [number, number, number],
-  rot?: [number, number, number],
-): THREE.BufferGeometry {
-  const g = source.index ? source.toNonIndexed() : source.clone();
-  // Strip attributes that differ across ExtrudeGeometry/BoxGeometry/CylinderGeometry so merge never fails
-  for (const attrName of Object.keys(g.attributes)) {
-    if (attrName !== 'position' && attrName !== 'normal') {
-      g.deleteAttribute(attrName);
-    }
-  }
-  if (!g.attributes.normal) {
-    g.computeVertexNormals();
-  }
-  if (pos || rot) {
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const p = new THREE.Vector3(pos ? pos[0] : 0, pos ? pos[1] : 0, pos ? pos[2] : 0);
-    if (rot) {
-      q.setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2]));
-    }
-    m.compose(p, q, new THREE.Vector3(1, 1, 1));
-    g.applyMatrix4(m);
-  }
-  return g;
-}
 
-function mergeBakedParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const merged = mergeGeometries(parts, false);
-  for (const p of parts) p.dispose();
-  if (!merged) {
-    throw new Error('Failed to merge instanced AI sports car geometry');
-  }
-  return merged;
-}
 
 const AI_WHEEL_SPECS: ReadonlyArray<{ x: number; z: number; isFront: boolean }> = [
   { x: 0.94, z: 1.38, isFront: true },

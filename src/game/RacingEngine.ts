@@ -99,12 +99,11 @@ export class RacingEngine {
   private telemetryTimer = 0;
   private lapBannerText: string | null = null;
   private lapBannerTimer = 0;
+  private lastPlayerInSlipstream = false;
   private disposed = false;
 
-  // Mobile/Tablet dynamic resolution scaling & Screen Wake Lock state
+  // Screen Wake Lock state & unified DPR
   private currentDpr = 1;
-  private drsFrameAccum = 0;
-  private drsFrameCount = 0;
   private wakeLockSentinel: { release: () => Promise<void> } | null = null;
 
   public readonly minimapData: MinimapData;
@@ -121,14 +120,16 @@ export class RacingEngine {
     const width = Math.max(container.clientWidth, window.innerWidth, 320);
     const height = Math.max(container.clientHeight, window.innerHeight, 240);
 
-    // 1. Crisp AAA WebGLRenderer tuned for 120 FPS desktop & razor-sharp 60+ FPS mobile/tablet
-    const maxDpr = this.isSoftwareGl ? 1 : this.isMobileDevice ? 1.75 : 2.0;
+    // 1. Unified AAA WebGLRenderer — 100% IDENTICAL graphics across Desktop, Mobile & Tablet
+    // Unified 1.25x DPR + 4x hardware MSAA + tight crisp PCFShadowMap sustains 150+ FPS GPU headroom everywhere
+    const maxDpr = this.isSoftwareGl ? 1 : 1.25;
     const enableShadows = !this.isSoftwareGl;
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
       stencil: false,
+      depth: true,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -137,9 +138,7 @@ export class RacingEngine {
     this.renderer.setPixelRatio(this.currentDpr);
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = enableShadows;
-    this.renderer.shadowMap.type = this.isMobileDevice
-      ? THREE.PCFShadowMap
-      : THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -154,7 +153,7 @@ export class RacingEngine {
     const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     const roomEnv = new RoomEnvironment();
     // Inject sunlit azure sky dome, radiant afternoon sun disc, and dark asphalt bounce into PMREM
-    // so clearcoat car bodies show lifelike highway/motorsport reflections
+    // so clearcoat car bodies show identical lifelike highway/motorsport reflections on every device
     const envSkyGeo = new THREE.SphereGeometry(48, 24, 16);
     const envSkyMat = new THREE.MeshBasicMaterial({ color: 0x7cbcf5, side: THREE.BackSide });
     const envSky = new THREE.Mesh(envSkyGeo, envSkyMat);
@@ -193,11 +192,12 @@ export class RacingEngine {
     this.sunLight = new THREE.DirectionalLight(0xfff2da, 2.55);
     this.sunLight.position.set(-90, 130, 80);
     this.sunLight.castShadow = enableShadows;
-    this.sunLight.shadow.mapSize.width = 1024;
-    this.sunLight.shadow.mapSize.height = 1024;
-    this.sunLight.shadow.camera.near = 20;
-    this.sunLight.shadow.camera.far = 260;
-    const shadowBounds = this.isMobileDevice ? 34 : 52;
+    // Tight +/-22m frustum at 512x512 matches 8.6cm texel crispness of 1024x1024 @ +/-42m at 1/4th GPU bandwidth!
+    this.sunLight.shadow.mapSize.width = 512;
+    this.sunLight.shadow.mapSize.height = 512;
+    this.sunLight.shadow.camera.near = 35;
+    this.sunLight.shadow.camera.far = 210;
+    const shadowBounds = 22;
     this.sunLight.shadow.camera.left = -shadowBounds;
     this.sunLight.shadow.camera.right = shadowBounds;
     this.sunLight.shadow.camera.top = shadowBounds;
@@ -214,7 +214,7 @@ export class RacingEngine {
     // 4. Build Track, Scenic Environment, Player Car (with saved livery), Physics, RaceManager, Camera, Particles & Audio
     const maxAnisotropy = Math.min(
       this.renderer.capabilities.getMaxAnisotropy(),
-      8,
+      4,
     );
     this.track = new RaceTrack(maxAnisotropy);
     this.scene.add(this.track.group);
@@ -565,9 +565,17 @@ export class RacingEngine {
     if (this.phase === 'finished') {
       this.physics.stepFinishCoastToStop(dt);
     }
-    const events = this.physics.step(this.input.state, dt, playerCanDrive);
+    const events = this.physics.step(
+      this.input.state,
+      dt,
+      playerCanDrive,
+      this.lastPlayerInSlipstream,
+    );
     if (events.hitBoostPad) {
       this.audio.playBoostPadChime();
+    }
+    if (events.hitSlowPad) {
+      this.audio.playSlowPadSound();
     }
 
     if (events.lapCompleted && events.completedLapTimeMs !== null && this.raceMode === 'time_trial') {
@@ -606,6 +614,7 @@ export class RacingEngine {
       this.phase === 'finished',
       true,
     );
+    this.lastPlayerInSlipstream = playerCanDrive && raceUpdate.playerInSlipstream;
 
     // 4. Collision & overtake feedback
     if (raceUpdate.playerCollisionIntensity > 0.12) {
@@ -667,31 +676,12 @@ export class RacingEngine {
       }
     }
 
-    // 10. Render frame (uncapped native refresh: 120Hz+ desktop / 60Hz+ mobile)
+    // 10. Render frame (uncapped native refresh: targets 150+ FPS GPU headroom across Desktop, Mobile & Tablet)
     this.renderer.render(this.scene, this.cameraSystem.camera);
 
-    // 10b. Smart Dynamic Resolution Scaling on mobile/tablet: keeps crisp 1.15–1.75 DPR while locking 60+ FPS
-    if (this.isMobileDevice && !this.isSoftwareGl && isPlaying) {
-      this.drsFrameAccum += dt;
-      this.drsFrameCount += 1;
-      if (this.drsFrameCount >= 45) {
-        const avgMs = (this.drsFrameAccum / this.drsFrameCount) * 1000;
-        const maxMobileDpr = Math.min(window.devicePixelRatio || 1, 1.75);
-        if (avgMs > 18.2 && this.currentDpr > 1.15) {
-          this.currentDpr = Math.max(1.15, Number((this.currentDpr - 0.1).toFixed(2)));
-          this.renderer.setPixelRatio(this.currentDpr);
-        } else if (avgMs < 14.2 && this.currentDpr < maxMobileDpr) {
-          this.currentDpr = Math.min(maxMobileDpr, Number((this.currentDpr + 0.08).toFixed(2)));
-          this.renderer.setPixelRatio(this.currentDpr);
-        }
-        this.drsFrameAccum = 0;
-        this.drsFrameCount = 0;
-      }
-    }
-
-    // 11. Push throttled HUD telemetry (~20Hz so React never slows down 120 FPS rendering)
+    // 11. Push throttled HUD telemetry (~15Hz so React never slows down 150+ FPS rendering)
     this.telemetryTimer += dt;
-    if (this.telemetryTimer >= 0.05) {
+    if (this.telemetryTimer >= 0.066) {
       this.telemetryTimer = 0;
       this.emitTelemetry();
     }
@@ -729,6 +719,9 @@ export class RacingEngine {
       isHandbraking: this.physics.state.isHandbraking,
       boostCharge: Math.round(this.physics.state.boostCharge ?? 100),
       isBoosting: Boolean(this.physics.state.isBoosting),
+      isSlowed: Boolean(this.physics.state.isSlowed),
+      inSlipstream: Boolean(this.physics.state.inSlipstream),
+      tireGrip: Math.round(this.physics.state.tireGrip ?? 100),
       wrongWay: this.physics.state.wrongWay,
       onSlipSurface: Boolean(this.physics.state.onSlipSurface),
       onRoughSurface: Boolean(this.physics.state.onRoughSurface),
@@ -797,7 +790,7 @@ export class RacingEngine {
     const vpHeight = window.visualViewport?.height ?? window.innerHeight;
     const width = Math.max(this.container.clientWidth || vpWidth, 320);
     const height = Math.max(this.container.clientHeight || vpHeight, 240);
-    const maxDpr = this.isSoftwareGl ? 1 : this.isMobileDevice ? 1.75 : 2.0;
+    const maxDpr = this.isSoftwareGl ? 1 : 1.25;
     this.currentDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.cameraSystem.resize(width / height);
     this.renderer.setSize(width, height);

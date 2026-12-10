@@ -8,6 +8,7 @@ export interface LapProgressionEvents {
   newLapNumber: number;
   completedLapTimeMs: number | null;
   hitBoostPad: boolean;
+  hitSlowPad: boolean;
 }
 
 /**
@@ -35,14 +36,17 @@ export class ArcadeCarPhysics {
   private hasStartedLap = false;
   private boostPadTimer = 0;
   private wasOnBoostPad = false;
+  private slowPadTimer = 0;
+  private wasOnSlowPad = false;
 
-  // 100X Apex Hell Hyper-Speed Pro-Arcade Tuning + Speed Booster (m/s, radians, etc.)
-  private readonly maxForwardSpeed = 98.6; // ~355 KM/H base hypercar pace to duel 350 KM/H AI rivals
-  private readonly maxBoostForwardSpeed = 125.0; // ~450 KM/H Speed Booster top speed
+  // Real Motorsport Hypercar Tuning: 400 KM/H max without booster, 550 KM/H (+150 KM/H) with booster
+  private readonly maxForwardSpeed = 400.0 / 3.6; // 111.111 m/s = exact 400 KM/H without booster
+  private readonly maxBoostForwardSpeed = 550.0 / 3.6; // 152.778 m/s = 550 KM/H (+150 KM/H booster gain)
+  private readonly maxSlowPadSpeed = 41.5; // ~149 KM/H Slow Speed Booster limiter cap
   private readonly maxReverseSpeed = 21.5; // ~77 KM/H
-  private readonly accelRate = 38.5; // explosive hypercar launch & exit acceleration
+  private readonly accelRate = 45.0; // explosive hypercar launch & exit acceleration to 400 KM/H
   private readonly boostAccelBonus = 24.5; // nitrous surge acceleration thrust
-  private readonly brakeRate = 60.0; // razor threshold braking (slashed on oil/gravel)
+  private readonly brakeRate = 72.0; // real threshold braking from 400+ KM/H into Hard & Very Hard hairpins
   private readonly reverseAccelRate = 19.0;
   private readonly coastDrag = 5.6;
   private readonly aeroDragFactor = 0.0021;
@@ -82,6 +86,10 @@ export class ArcadeCarPhysics {
       boostCharge: 100,
       isBoosting: false,
       onBoostPad: false,
+      onSlowPad: false,
+      isSlowed: false,
+      inSlipstream: false,
+      tireGrip: 100,
     };
 
     this.resetToStartGrid();
@@ -112,8 +120,14 @@ export class ArcadeCarPhysics {
     this.state.boostCharge = 100;
     this.state.isBoosting = false;
     this.state.onBoostPad = false;
+    this.state.onSlowPad = false;
+    this.state.isSlowed = false;
+    this.state.inSlipstream = false;
+    this.state.tireGrip = 100;
     this.boostPadTimer = 0;
     this.wasOnBoostPad = false;
+    this.slowPadTimer = 0;
+    this.wasOnSlowPad = false;
 
     const proj = this.track.projectPoint(start.position.x, start.position.z);
     this.lastSampleIndex = proj.sampleIndex;
@@ -166,7 +180,10 @@ export class ArcadeCarPhysics {
     this.state.isHandbraking = false;
     this.state.isReversing = false;
     this.state.isBoosting = false;
+    this.state.isSlowed = false;
+    this.state.inSlipstream = false;
     this.boostPadTimer = 0;
+    this.slowPadTimer = 0;
 
     if (Math.abs(this.state.forwardSpeed) <= 0.35 && Math.abs(this.state.lateralSpeed) <= 0.35) {
       this.state.forwardSpeed = 0;
@@ -207,19 +224,27 @@ export class ArcadeCarPhysics {
     this.state.driftIntensity = 0;
   }
 
-  public step(input: CarInputState, dt: number, isRacing: boolean): LapProgressionEvents {
+  public step(
+    input: CarInputState,
+    dt: number,
+    isRacing: boolean,
+    inSlipstream = false,
+  ): LapProgressionEvents {
     const events: LapProgressionEvents = {
       lapCompleted: false,
       raceFinished: false,
       newLapNumber: this.currentLap,
       completedLapTimeMs: null,
       hitBoostPad: false,
+      hitSlowPad: false,
     };
 
     if (!isRacing) {
       // Decay visual states smoothly when not actively racing
       this.state.wallHitIntensity = 0;
       this.state.isBoosting = false;
+      this.state.isSlowed = false;
+      this.state.inSlipstream = false;
       return events;
     }
 
@@ -227,7 +252,7 @@ export class ArcadeCarPhysics {
     this.raceTimeMs += clampedDt * 1000;
     this.currentLapTimeMs += clampedDt * 1000;
 
-    // 1. Longitudinal acceleration / braking / reverse + Speed Booster (NOS + Boost Pads)
+    // 1. Longitudinal acceleration / braking / reverse + Fast & Slow Speed Boosters + Slipstream Tow
     const prevForward = this.state.forwardSpeed;
     let targetPitch = 0;
     this.state.isBraking = false;
@@ -243,31 +268,52 @@ export class ArcadeCarPhysics {
       THREE.MathUtils.clamp(input.brakeAxis ?? 0, 0, 1),
     );
 
-    // Update Speed Booster charge & active flag
+    // Update Fast & Slow Speed Booster timers
     if (this.boostPadTimer > 0) {
       this.boostPadTimer = Math.max(0, this.boostPadTimer - clampedDt);
     }
+    if (this.slowPadTimer > 0) {
+      this.slowPadTimer = Math.max(0, this.slowPadTimer - clampedDt);
+    }
+    const isSlowed = this.slowPadTimer > 0;
+    this.state.isSlowed = isSlowed;
+
+    // Aerodynamic Slipstream / Drafting active when tucking behind a rival above 115 km/h
+    const slipstreamActive = inSlipstream && this.state.forwardSpeed > 32.0 && !isSlowed;
+    this.state.inSlipstream = slipstreamActive;
+
     let charge = this.state.boostCharge ?? 100;
-    const padBoostActive = this.boostPadTimer > 0 && brakeStrength <= 0.15;
+    const padBoostActive = this.boostPadTimer > 0 && !isSlowed && brakeStrength <= 0.15;
     const manualBoostActive =
-      input.boost && charge > 1.2 && brakeStrength <= 0.1 && this.state.forwardSpeed > -1.0;
+      !isSlowed &&
+      input.boost &&
+      charge > 1.2 &&
+      brakeStrength <= 0.1 &&
+      this.state.forwardSpeed > -1.0;
     const isBoosting = padBoostActive || manualBoostActive;
     this.state.isBoosting = isBoosting;
 
     if (manualBoostActive && !padBoostActive) {
       charge = Math.max(0, charge - 28.0 * clampedDt);
     } else if (!manualBoostActive) {
-      // Passive driving recharge + generous drift recharge bonus
+      // Passive driving recharge + generous drift & slipstream recharge bonus
       const driveRecharge = this.state.forwardSpeed > 6 ? 7.5 : 2.5;
       const driftBonus = this.state.driftIntensity > 0.25 ? 14.0 * this.state.driftIntensity : 0;
-      charge = Math.min(100, charge + (driveRecharge + driftBonus) * clampedDt);
+      const draftBonus = slipstreamActive ? 6.0 : 0;
+      charge = Math.min(100, charge + (driveRecharge + driftBonus + draftBonus) * clampedDt);
     }
     this.state.boostCharge = charge;
 
-    const onSlip = Boolean(this.state.onSlipSurface);
-    const onRough = Boolean(this.state.onRoughSurface);
-    const brakeGripScale = onSlip ? 0.32 : onRough ? 0.62 : 1.0;
-    const effectiveMaxSpeed = isBoosting ? this.maxBoostForwardSpeed : this.maxForwardSpeed;
+    // Tire Grip factor (100% fresh = 1.0, 35% worn = noticeable braking & cornering drop)
+    const tireGripPct = this.state.tireGrip ?? 100;
+    const tireGripNorm = THREE.MathUtils.clamp((tireGripPct - 35) / 65, 0, 1);
+    const brakeGripScale = THREE.MathUtils.lerp(0.78, 1.0, tireGripNorm);
+    // Strict 400 KM/H ceiling without booster (slipstream boosts acceleration & NOS charge)
+    const effectiveMaxSpeed = isSlowed
+      ? this.maxSlowPadSpeed
+      : isBoosting
+        ? this.maxBoostForwardSpeed
+        : this.maxForwardSpeed;
 
     if ((throttleStrength > 0.04 || isBoosting) && brakeStrength <= 0.1) {
       if (this.state.forwardSpeed < -0.5) {
@@ -280,13 +326,18 @@ export class ArcadeCarPhysics {
         targetPitch = 0.025;
       } else {
         const activeThrottle = isBoosting ? 1.0 : throttleStrength;
-        const speedRatio = Math.max(0, this.state.forwardSpeed / effectiveMaxSpeed);
-        const torqueCurve = 1.0 - 0.52 * speedRatio * speedRatio;
-        const accelScale = onSlip ? 0.52 : onRough ? 0.52 : 1.0;
+        const speedRatio = Math.max(0, this.state.forwardSpeed / Math.max(effectiveMaxSpeed, 1));
+        const torqueCurve = Math.max(0.15, 1.0 - 0.52 * speedRatio * speedRatio);
+        const draftAccelMult = slipstreamActive ? 1.12 : 1.0;
+        const slowAccelMult = isSlowed ? 0.45 : 1.0;
         const boostThrust = isBoosting ? this.boostAccelBonus * (1.0 - 0.35 * speedRatio) : 0;
         this.state.forwardSpeed +=
-          (this.accelRate * accelScale * activeThrottle * torqueCurve + boostThrust) * clampedDt;
-        targetPitch = (isBoosting ? -0.044 : -0.028 * activeThrottle) * (1 - speedRatio * 0.45);
+          (this.accelRate * draftAccelMult * slowAccelMult * activeThrottle * torqueCurve +
+            boostThrust) *
+          clampedDt;
+        targetPitch = isSlowed
+          ? 0.032
+          : (isBoosting ? -0.044 : -0.028 * activeThrottle) * (1 - speedRatio * 0.45);
       }
     } else if (brakeStrength > 0.04) {
       if (this.state.forwardSpeed > 0.6) {
@@ -295,25 +346,26 @@ export class ArcadeCarPhysics {
           this.state.forwardSpeed - this.brakeRate * brakeGripScale * brakeStrength * clampedDt,
         );
         this.state.isBraking = true;
-        targetPitch = 0.045 * brakeStrength;
+        targetPitch = 0.046 * brakeStrength;
       } else {
         this.state.forwardSpeed -= this.reverseAccelRate * brakeStrength * clampedDt;
         this.state.isReversing = true;
         targetPitch = 0.015;
       }
     } else {
-      // Natural engine braking & rolling resistance
+      // Natural engine braking & aerodynamic drag (reduced in slipstream!)
       if (Math.abs(this.state.forwardSpeed) < 0.15) {
         this.state.forwardSpeed = 0;
       } else {
         const sign = Math.sign(this.state.forwardSpeed);
-        const decel = this.coastDrag + this.aeroDragFactor * this.state.forwardSpeed * this.state.forwardSpeed;
+        const aeroDrag = this.aeroDragFactor * (slipstreamActive ? 0.68 : 1.0);
+        const decel = this.coastDrag + aeroDrag * this.state.forwardSpeed * this.state.forwardSpeed;
         const next = this.state.forwardSpeed - sign * decel * clampedDt;
         this.state.forwardSpeed = Math.sign(next) === sign ? next : 0;
       }
     }
 
-    // Handbrake slows forward speed while kicking out tail for tight hairpins
+    // Handbrake slows forward speed while kicking out tail for Very Hard hairpins
     if (input.handbrake && Math.abs(this.state.forwardSpeed) > 0.5) {
       const sign = Math.sign(this.state.forwardSpeed);
       this.state.forwardSpeed -= sign * this.handbrakeDecel * clampedDt;
@@ -321,22 +373,34 @@ export class ArcadeCarPhysics {
       targetPitch = 0.034;
     }
 
-    // Smoothly bleed excess speed back to base maxForwardSpeed when Speed Booster ends
-    if (!isBoosting && this.state.forwardSpeed > this.maxForwardSpeed) {
+    // Slow Speed Booster heavy magnetic drag bleeds speed swiftly down to 149 km/h limiter
+    if (isSlowed && this.state.forwardSpeed > this.maxSlowPadSpeed) {
+      this.state.forwardSpeed = Math.max(
+        this.maxSlowPadSpeed,
+        this.state.forwardSpeed - 68.0 * clampedDt,
+      );
+      targetPitch = 0.042;
+    } else if (!isBoosting && this.state.forwardSpeed > this.maxForwardSpeed) {
+      // Smoothly bleed excess speed back to exact 400 KM/H ceiling when Speed Booster ends
       this.state.forwardSpeed = Math.max(
         this.maxForwardSpeed,
-        this.state.forwardSpeed - 18.5 * clampedDt,
+        this.state.forwardSpeed - 22.0 * clampedDt,
       );
     }
 
-    // Clamp top forward (up to 450 KM/H boosted) & reverse speeds
+    // Clamp top forward (400 KM/H unboosted or up to 550 KM/H boosted) & reverse speeds
+    const frameForwardCap = isSlowed
+      ? Math.max(this.maxSlowPadSpeed, this.state.forwardSpeed)
+      : isBoosting
+        ? this.maxBoostForwardSpeed
+        : Math.max(this.maxForwardSpeed, this.state.forwardSpeed);
     this.state.forwardSpeed = THREE.MathUtils.clamp(
       this.state.forwardSpeed,
       -this.maxReverseSpeed,
-      this.maxBoostForwardSpeed,
+      Math.min(this.maxBoostForwardSpeed, frameForwardCap),
     );
 
-    // 2. Smooth speed-sensitive steering (supports digital keys + analog wheel/joystick/tilt/gamepad)
+    // 2. Real Trail-Braking, Weight-Transfer & High-Speed Understeer Steering Physics
     const digitalSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
     const analogSteer = THREE.MathUtils.clamp(input.steerAxis ?? 0, -1, 1);
     const steerInput = digitalSteer !== 0 ? digitalSteer : analogSteer;
@@ -344,60 +408,58 @@ export class ArcadeCarPhysics {
     const speedNorm = THREE.MathUtils.clamp(speedAbs / this.maxForwardSpeed, 0, 1);
 
     // Maximum visual front-wheel steering angle (tight at low speed, steady at high speed)
-    const maxWheelSteer = THREE.MathUtils.lerp(0.47, 0.22, speedNorm * 0.85);
+    const maxWheelSteer = THREE.MathUtils.lerp(0.49, 0.22, speedNorm * 0.85);
     const targetSteerAngle = steerInput * maxWheelSteer;
-    const steerLerp = 1 - Math.exp(-(Math.abs(steerInput) > 0.01 ? 11.5 : 14.0) * clampedDt);
+    const steerLerp = 1 - Math.exp(-(Math.abs(steerInput) > 0.01 ? 11.8 : 14.0) * clampedDt);
     this.state.steerAngle = THREE.MathUtils.lerp(this.state.steerAngle, targetSteerAngle, steerLerp);
 
-    // Yaw rate scales cleanly with velocity so car never spins in place at 0 km/h
-    const speedTurnFactor = THREE.MathUtils.smoothstep(speedAbs, 0.3, 12.0);
-    const highSpeedStability = THREE.MathUtils.lerp(1.0, 0.55, speedNorm);
+    // Trail-braking transfers weight to front tires (+14% crisp apex turn-in bite!),
+    // whereas full-throttle overspeed into Hard/Very Hard turns induces authentic front understeer push!
+    const isTrailBraking = this.state.isBraking && speedAbs > 16.0 && Math.abs(steerInput) > 0.15;
+    const overspeedUndersteer =
+      !isTrailBraking && !input.handbrake && speedNorm > 0.58 && Math.abs(steerInput) > 0.5
+        ? THREE.MathUtils.lerp(1.0, 0.78, (speedNorm - 0.58) / 0.42)
+        : 1.0;
+    const trailBrakeBite = isTrailBraking ? 1.14 : 1.0;
+    const tireTurnScale = THREE.MathUtils.lerp(0.82, 1.0, tireGripNorm);
+
+    const speedTurnFactor = THREE.MathUtils.smoothstep(speedAbs, 0.3, 11.5);
+    const highSpeedStability = THREE.MathUtils.lerp(1.0, 0.56, speedNorm);
     const reverseSign = this.state.forwardSpeed >= -0.05 ? 1 : -1;
-    const handbrakeTurnBoost = input.handbrake && speedAbs > 6 ? 1.56 : 1.0;
-    const roughTurnPenalty = onRough ? 0.78 : 1.0;
+    const handbrakeTurnBoost = input.handbrake && speedAbs > 6 ? 1.62 : 1.0;
 
     const yawRate =
       (this.state.steerAngle / 0.44) *
-      2.42 *
+      2.48 *
       speedTurnFactor *
       highSpeedStability *
       handbrakeTurnBoost *
-      roughTurnPenalty *
+      trailBrakeBite *
+      overspeedUndersteer *
+      tireTurnScale *
       reverseSign;
 
     this.state.yaw += yawRate * clampedDt;
 
-    // 3. Brutal 100X Apex Hell lateral grip, weight-transfer oversteer & oil-slick spinout dynamics
+    // 3. Real Motorsport Lateral Grip, High-G Tire Scrub & Progressive Tire Wear
     if (speedAbs > 4.0) {
-      const highSpeedSlip = speedNorm > 0.48 ? (speedNorm - 0.48) * 1.06 : 0;
-      const slipFactor = onSlip
-        ? 1.18
-        : input.handbrake
-          ? 0.78
-          : onRough
-            ? 0.44
-            : 0.24 + highSpeedSlip;
+      const highSpeedSlip = speedNorm > 0.48 ? (speedNorm - 0.48) * 1.08 : 0;
+      const wornSlipPenalty = (1.0 - tireGripNorm) * 0.16;
+      const slipFactor = input.handbrake
+        ? 0.82
+        : 0.23 + highSpeedSlip + wornSlipPenalty;
       this.state.lateralSpeed += -yawRate * this.state.forwardSpeed * slipFactor * clampedDt;
-      if (onSlip && Math.abs(steerInput) > 0.08) {
-        // Oil slick violently snaps the rear out if steering abruptly at 300+ km/h
-        this.state.lateralSpeed += Math.sign(steerInput) * speedAbs * 0.46 * clampedDt;
-      }
     }
-    const lateralGrip = onSlip ? 0.78 : input.handbrake ? 1.72 : onRough ? 4.1 : 6.2;
+    const baseGrip = THREE.MathUtils.lerp(4.4, 6.4, tireGripNorm);
+    const lateralGrip = input.handbrake ? 1.75 : baseGrip;
     this.state.lateralSpeed *= Math.exp(-lateralGrip * clampedDt);
     this.state.lateralSpeed = THREE.MathUtils.clamp(this.state.lateralSpeed, -38, 38);
 
     // Compute drift intensity (0..1) for audio screech & tire smoke
     const rawDrift =
-      Math.abs(this.state.lateralSpeed) > 2.4 ||
-      (input.handbrake && speedAbs > 8) ||
-      (onSlip && speedAbs > 11) ||
-      (onRough && speedAbs > 18)
+      Math.abs(this.state.lateralSpeed) > 2.3 || (input.handbrake && speedAbs > 8)
         ? THREE.MathUtils.clamp(
-            (Math.abs(this.state.lateralSpeed) - 1.4) / 8.0 +
-              (input.handbrake ? 0.5 : 0) +
-              (onSlip ? 0.48 : 0) +
-              (onRough ? 0.25 : 0),
+            (Math.abs(this.state.lateralSpeed) - 1.3) / 7.8 + (input.handbrake ? 0.5 : 0),
             0,
             1,
           )
@@ -422,7 +484,7 @@ export class ArcadeCarPhysics {
     this.state.position.addScaledVector(this._vel, clampedDt);
     this.state.position.y = 0;
 
-    // 5. Track boundary, oil slick, gravel trap & on-track chicane tire-barrier collisions
+    // 5. Track boundary, Fast & Slow Speed Booster Pads, and Real Tire Wear
     const proj = this.track.projectPoint(
       this.state.position.x,
       this.state.position.z,
@@ -432,45 +494,61 @@ export class ArcadeCarPhysics {
     this.state.trackT = proj.t;
     this.state.lateralOffset = proj.lateralOffset;
 
-    // Detect glossy oil-slick & speed-sapping gravel-trap hazard zones
-    this.state.onSlipSurface = this.track.isOnSlipZone(
-      this.state.position.x,
-      this.state.position.z,
-      proj.t,
-    );
-    this.state.onRoughSurface = this.track.isOnRoughZone(
-      this.state.position.x,
-      this.state.position.z,
-      proj.t,
-    );
+    this.state.onSlipSurface = false;
+    this.state.onRoughSurface = false;
 
-    // Detect glowing cyan on-track Speed Booster Pads (instant refill + free 1.35s surge!)
-    const onPad = this.track.isOnBoostPad(this.state.position.x, this.state.position.z, proj.t);
-    this.state.onBoostPad = onPad;
-    if (onPad && !this.wasOnBoostPad) {
-      this.boostPadTimer = Math.max(this.boostPadTimer, 1.35);
+    // Detect glowing electric-cyan FAST Speed Booster Pads (instant refill + free 1.4s surge!)
+    const onFastPad = this.track.isOnBoostPad(this.state.position.x, this.state.position.z, proj.t);
+    this.state.onBoostPad = onFastPad;
+    if (onFastPad && !this.wasOnBoostPad) {
+      this.slowPadTimer = 0; // Fast booster immediately overrides any active slow drag!
+      this.state.isSlowed = false;
+      this.boostPadTimer = Math.max(this.boostPadTimer, 1.4);
       this.state.boostCharge = Math.min(100, (this.state.boostCharge ?? 0) + 35);
       this.state.forwardSpeed = Math.min(
         this.maxBoostForwardSpeed,
-        Math.max(this.state.forwardSpeed + 14.0, 58.0),
+        Math.max(this.state.forwardSpeed + 16.0, 62.0),
       );
       this.state.isBoosting = true;
       events.hitBoostPad = true;
     }
-    this.wasOnBoostPad = onPad;
+    this.wasOnBoostPad = onFastPad;
 
-    // Speed-sapping gravel trap heavy drag + suspension jolt
-    if (this.state.onRoughSurface && speedAbs > 10) {
-      this.state.forwardSpeed *= Math.exp(-3.35 * clampedDt);
-      this.state.lateralSpeed += Math.sin(this.raceTimeMs * 0.05) * 5.2 * clampedDt;
+    // Detect glowing crimson-amber SLOW Speed Booster Pads (magnetic speed-limiter decel trap!)
+    const onSlowPad = this.track.isOnSlowPad(this.state.position.x, this.state.position.z, proj.t);
+    this.state.onSlowPad = onSlowPad;
+    if (onSlowPad && !this.wasOnSlowPad) {
+      this.boostPadTimer = 0;
+      this.state.isBoosting = false;
+      this.slowPadTimer = Math.max(this.slowPadTimer, 1.35);
+      this.state.isSlowed = true;
+      this.state.forwardSpeed = Math.min(
+        this.state.forwardSpeed * 0.62,
+        this.maxSlowPadSpeed + 8.0,
+      );
+      events.hitSlowPad = true;
     }
+    this.wasOnSlowPad = onSlowPad;
 
-    // Punishing runoff shoulder & kerb scrub (clean asphalt apex lines are rewarded!)
+    // Punishing runoff shoulder & kerb scrub (clean asphalt apex lines preserve speed & tires!)
     const onCurbOrShoulder = Math.abs(proj.lateralOffset) > this.track.roadHalfWidth + 0.2;
     if (onCurbOrShoulder && speedAbs > 12) {
-      this.state.forwardSpeed *= Math.exp(-3.0 * clampedDt);
-      this.state.lateralSpeed += -Math.sign(proj.lateralOffset) * 5.2 * clampedDt;
+      this.state.forwardSpeed *= Math.exp(-2.8 * clampedDt);
+      this.state.lateralSpeed += -Math.sign(proj.lateralOffset) * 4.8 * clampedDt;
     }
+
+    // Real Tire Wear Simulation: heavy drifting, high-G cornering above 175 km/h & curb riding wear rubber
+    let wearRate = 0.03; // minimal baseline wear on straights
+    if (this.state.driftIntensity > 0.22) {
+      wearRate += this.state.driftIntensity * 0.95;
+    }
+    if (speedAbs > 48 && Math.abs(yawRate) > 0.45) {
+      wearRate += Math.abs(yawRate) * 0.35;
+    }
+    if (onCurbOrShoulder && speedAbs > 15) {
+      wearRate += 0.85;
+    }
+    this.state.tireGrip = Math.max(35, tireGripPct - wearRate * clampedDt);
 
     const maxAllowedOffset = this.track.barrierOffset - this.dims.halfWidth - 0.32;
     this.state.wallHitIntensity = Math.max(0, this.state.wallHitIntensity - clampedDt * 4.5);
@@ -488,8 +566,8 @@ export class ArcadeCarPhysics {
         const impactNorm = THREE.MathUtils.clamp(outwardSpeed / 13.0, 0.28, 1.0);
         this.state.wallHitIntensity = Math.max(this.state.wallHitIntensity, impactNorm);
 
-        // Brutal 100X barrier impact speed loss — wall-riding is severely punished
-        this.state.forwardSpeed *= 1.0 - 0.68 * impactNorm;
+        // Realistic barrier impact speed loss — clean braking beats wall-riding
+        this.state.forwardSpeed *= 1.0 - 0.62 * impactNorm;
         this.state.lateralSpeed = -wallSide * Math.min(outwardSpeed * 0.56, 10.0);
 
         const trackYaw = Math.atan2(proj.tangent.x, proj.tangent.z);
@@ -503,40 +581,7 @@ export class ArcadeCarPhysics {
       }
     }
 
-    // On-track Chicane Tire-Barrier Obstacle Collisions
-    const obstacles = this.track.obstacles;
-    const carRadius = 1.48;
-    for (let i = 0; i < obstacles.length; i++) {
-      const ob = obstacles[i];
-      let dtObs = Math.abs(ob.t - proj.t);
-      if (dtObs > 0.5) dtObs = 1 - dtObs;
-      if (dtObs > 0.008) continue;
-
-      const dx = this.state.position.x - ob.x;
-      const dz = this.state.position.z - ob.z;
-      const minD = ob.radius + carRadius;
-      const dSq = dx * dx + dz * dz;
-      if (dSq < minD * minD) {
-        const dist = Math.sqrt(Math.max(dSq, 0.0001));
-        const nx = dx / dist;
-        const nz = dz / dist;
-        const push = minD - dist + 0.06;
-        this.state.position.x += nx * push;
-        this.state.position.z += nz * push;
-
-        // Severe 100X tire-barrier impact bleed + sharp lateral deflection
-        const approach = -(this._vel.x * nx + this._vel.z * nz);
-        if (approach > 0.2) {
-          const impactNorm = THREE.MathUtils.clamp(approach / 15.0, 0.48, 1.0);
-          this.state.wallHitIntensity = Math.max(this.state.wallHitIntensity, impactNorm);
-          this.state.forwardSpeed *= 1.0 - 0.78 * impactNorm;
-          const rightDot = this._right.x * nx + this._right.z * nz;
-          this.state.lateralSpeed += rightDot * Math.min(approach * 0.65, 12.0);
-        }
-      }
-    }
-
-    // 6. Wrong-way detection & Upcoming Extreme Hairpin Pace-Note Cue
+    // 6. Wrong-way detection & Upcoming Hard/Very Hard Turn Pace-Note Cue
     const headingDot = this._fwd.x * proj.tangent.x + this._fwd.z * proj.tangent.z;
     this.state.wrongWay = headingDot < -0.35 && this.state.forwardSpeed > 2.5;
 
@@ -549,29 +594,21 @@ export class ArcadeCarPhysics {
         const c = samples[(this.lastSampleIndex + off) % n].curvature;
         if (Math.abs(c) > Math.abs(peakC)) peakC = c;
       }
-      if (Math.abs(peakC) > 0.2) {
+      if (Math.abs(peakC) > 0.16) {
         sharpTurnCue = peakC < 0 ? 'RIGHT' : 'LEFT';
       }
     }
     this.state.sharpTurnCue = sharpTurnCue;
 
-    // 7. Visual wheel spin, chassis suspension pitch & roll (with gravel-trap vibration)
+    // 7. Visual wheel spin, chassis suspension pitch & roll
     this.state.wheelSpinAngle += (this.state.forwardSpeed / this.dims.wheelRadius) * clampedDt;
 
-    const roughJolt =
-      this.state.onRoughSurface && speedAbs > 10
-        ? Math.sin(this.raceTimeMs * 0.06) * 0.022
-        : 0;
-    const targetRoll = THREE.MathUtils.clamp(
-      (yawRate * speedAbs) / 56.0 + roughJolt,
-      -0.075,
-      0.075,
-    );
+    const targetRoll = THREE.MathUtils.clamp((yawRate * speedAbs) / 56.0, -0.078, 0.078);
     const accelDelta = (this.state.forwardSpeed - prevForward) / Math.max(clampedDt, 0.001);
     const combinedPitch = THREE.MathUtils.clamp(
-      targetPitch - accelDelta * 0.0005 + Math.abs(roughJolt) * 0.6,
+      targetPitch - accelDelta * 0.0005,
       -0.045,
-      0.052,
+      0.055,
     );
 
     const suspLerp = 1 - Math.exp(-10.0 * clampedDt);
@@ -584,7 +621,7 @@ export class ArcadeCarPhysics {
       this.maxSpeedRecorded = this.state.speedKmh;
     }
 
-    // 8. Sector checkpoints & Lap completion tracking
+    // 8. Sector checkpoints & Lap completion tracking (includes Pit Straight +45% tire refresh)
     this.updateLapProgress(proj.t, events);
 
     return events;
@@ -620,6 +657,8 @@ export class ArcadeCarPhysics {
 
         this.highestCheckpoint = 0;
         this.currentLapTimeMs = 0;
+        // Crossing Pit Straight refreshes racing tires (+45%, capped at 100%)
+        this.state.tireGrip = Math.min(100, (this.state.tireGrip ?? 100) + 45);
 
         if (!this.infiniteLaps && this.currentLap >= this.totalLaps) {
           events.raceFinished = true;
@@ -646,7 +685,7 @@ export class ArcadeCarPhysics {
       return { gear: 'N', rpmNormalized: 0.14 };
     }
 
-    const gearBounds = [0, 66, 126, 188, 250, 315, 455];
+    const gearBounds = [0, 74, 142, 212, 282, 355, 555];
     let gearIdx = 1;
     for (let i = 1; i < gearBounds.length; i++) {
       if (kmh <= gearBounds[i] || i === gearBounds.length - 1) {

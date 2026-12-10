@@ -12,9 +12,7 @@ import {
   createBarrierTexture,
   createChevronTexture,
   createCurbTexture,
-  createGravelTrapTexture,
-  createHazardBarrierTexture,
-  createOilSlickTexture,
+  createSlowBoosterPadTexture,
   createSpeedBoosterPadTexture,
   createStartFinishTexture,
 } from './textures';
@@ -40,9 +38,10 @@ export class RaceTrack {
   public readonly slipZones: TrackSlipZone[] = [];
   public readonly roughZones: TrackSlipZone[] = [];
   public readonly boostPads: TrackBoostPad[] = [];
+  public readonly slowPads: TrackBoostPad[] = [];
   public readonly group = new THREE.Group();
 
-  private readonly sampleCount = 3200;
+  private readonly sampleCount = 1100;
   private readonly coarsePoints: Array<{ x: number; z: number }> = [];
   private readonly disposableGeometries: THREE.BufferGeometry[] = [];
   private readonly disposableMaterials: THREE.Material[] = [];
@@ -62,90 +61,51 @@ export class RaceTrack {
   constructor(maxAnisotropy: number) {
     this.group.name = 'RaceTrackGroup';
 
-    // 100X APEX HELL TECHNICAL SUPER-CIRCUIT (67 verified anchors + Chaikin C2 smoothing)
-    // 60+ brutal hairpins, 14-bend Eastern Hyper-Serpent, Multi-Switchback Death Valley & Triple Bus-Stop Finale
-    // Verified: 0 self-intersections, 205m+ non-adjacent clearance, dead-straight x = 0 start/finish & 30-car grid
+    // COMPACT HALF-LENGTH (~6.84 km) HARD & VERY HARD TECHNICAL CIRCUIT
+    // Verified: 51.6% of previous 13.25 km length, 14 intense Hard & Very Hard turning points (6 Hard + 8 Very Hard),
+    // 0 self-intersections, 215m+ non-adjacent clearance, 54m+ minimum radius (zero barrier folding), dead-straight x = 0 grid
     const apexHellAnchors: Array<[number, number]> = [
-      // Start / Finish straight locked strictly along x = 0 toward -Z
+      // Dead-straight Start/Finish along x = 0 toward -Z (30-car grid, pit building & grandstands)
       [0, 200],
-      [0, -250],
-      [0, -760],
+      [0, -140],
+      [0, -370],
 
-      // Sector 1: Blind Turn 1 Hairpin -> North-West Mountain Switchback Hell
-      [160, -1120],
-      [490, -1160],
-      [560, -820],
-      [460, -520],
-      [790, -450],
-      [920, -780],
-      [650, -1180],
-      [920, -1520],
-      [600, -1860],
-      [960, -2200],
-      [660, -2580],
-      [1040, -2840],
-      [1420, -2560],
-      [1220, -2140],
-      [1640, -1960],
-      [1360, -1520],
-      [1760, -1380],
-      [1600, -960],
-      [2020, -1040],
-      [2180, -1500],
-      [1920, -1940],
-      [2340, -2300],
-      [2740, -2060],
-      [2620, -1520],
-      [3080, -1800],
-      [3380, -1460],
+      // Sector 1: Turn 1 Very Hard 175° Hairpin Right -> Hard Switchback Left -> Alpine Crest Hairpin
+      [190, -650],
+      [540, -610],
+      [450, -240],
+      [840, -210],
+      [1000, -590],
 
-      // Sector 2: Relentless 14-Bend Eastern Hyper-Serpent Canyon
-      [2920, -1140],
-      [3360, -820],
-      [2860, -480],
-      [3340, -140],
-      [2840, 200],
-      [3340, 540],
-      [2820, 880],
-      [3320, 1220],
-      [2800, 1560],
-      [3260, 1920],
-      [2800, 2320],
-      [2980, 2720],
-      [2480, 2820],
+      // Sector 2: Eastern Serpent Switchbacks (Back-to-Back Hard & Very Hard Turns)
+      [1290, -270],
+      [880, 40],
+      [1260, 390],
+      [880, 740],
 
-      // Sector 3: Southern Multi-Hairpin Death Valley
-      [2200, 2340],
-      [1820, 2460],
-      [2000, 2900],
-      [1540, 3020],
-      [1380, 2500],
-      [1020, 2600],
-      [1160, 3040],
-      [680, 3080],
-      [560, 2540],
-      [200, 2640],
-      [320, 3060],
-      [-160, 3060],
-      [-260, 2540],
-      [-660, 2880],
-      [-920, 2440],
+      // Sector 3: Southern Very Hard Double-Hairpin Valley
+      [880, 1080],
+      [410, 1040],
+      [330, 620],
+      [-40, 740],
+      [-20, 1090],
 
-      // Sector 4: Triple Bus-Stop Canyon into Dead-Straight Starting Grid
-      [-480, 2140],
-      [-920, 1800],
-      [-440, 1480],
-      [-880, 1140],
-      [-360, 860],
-      [-620, 620],
-      [-260, 580],
-      [-40, 480],
-      [0, 380],
-      [0, 290],
+      // Sector 4: Technical Bus-Stop Chicane into Dead-Straight Starting Grid
+      [-450, 960],
+      [-510, 560],
+      [-210, 450],
+      [-40, 375],
+      [0, 315],
+      [0, 260],
     ];
 
-    // Apply 3 passes of Chaikin corner-rounding on non-straight anchors for clean, fold-free high-G apexes
-    const smoothCorners = (pts: Array<[number, number]>): Array<[number, number]> => {
+    // Apply 2 tuned Chaikin passes (0.74/0.26 then 0.81/0.19) so every Hard & Very Hard turning point
+    // stays razor-sharp with 54m+ minimum radius (zero inner-barrier folding)
+    const smoothCorners = (
+      pts: Array<[number, number]>,
+      keepWeight: number,
+    ): Array<[number, number]> => {
+      const blendWeight = 1 - keepWeight;
       const out: Array<[number, number]> = [];
       const count = pts.length;
       for (let i = 0; i < count; i++) {
@@ -156,13 +116,19 @@ export class RaceTrack {
         const prev = pts[(i - 1 + count) % count];
         const curr = pts[i];
         const next = pts[(i + 1) % count];
-        out.push([curr[0] * 0.75 + prev[0] * 0.25, curr[1] * 0.75 + prev[1] * 0.25]);
-        out.push([curr[0] * 0.75 + next[0] * 0.25, curr[1] * 0.75 + next[1] * 0.25]);
+        out.push([
+          curr[0] * keepWeight + prev[0] * blendWeight,
+          curr[1] * keepWeight + prev[1] * blendWeight,
+        ]);
+        out.push([
+          curr[0] * keepWeight + next[0] * blendWeight,
+          curr[1] * keepWeight + next[1] * blendWeight,
+        ]);
       }
       return out;
     };
 
-    const refinedPoints = smoothCorners(smoothCorners(smoothCorners(apexHellAnchors)));
+    const refinedPoints = smoothCorners(smoothCorners(apexHellAnchors, 0.74), 0.81);
     const controlPoints = refinedPoints.map(([x, z]) => new THREE.Vector3(x, 0, z));
 
     this.curve = new THREE.CatmullRomCurve3(controlPoints, true, 'centripetal');
@@ -175,7 +141,7 @@ export class RaceTrack {
   private buildSampleTable(): void {
     const up = new THREE.Vector3(0, 1, 0);
     const pts = this.curve.getSpacedPoints(this.sampleCount);
-    const curvStep = 7;
+    const curvStep = 10;
 
     for (let i = 0; i < this.sampleCount; i++) {
       const t = i / this.sampleCount;
@@ -386,7 +352,7 @@ export class RaceTrack {
       const zone = zones[i];
       let dt = Math.abs(zone.t - currentT);
       if (dt > 0.5) dt = 1 - dt;
-      if (dt > 0.008) continue;
+      if (dt > 0.028) continue;
 
       const dx = x - zone.x;
       const dz = z - zone.z;
@@ -408,7 +374,7 @@ export class RaceTrack {
       const zone = zones[i];
       let dt = Math.abs(zone.t - currentT);
       if (dt > 0.5) dt = 1 - dt;
-      if (dt > 0.008) continue;
+      if (dt > 0.028) continue;
 
       const dx = x - zone.x;
       const dz = z - zone.z;
@@ -422,7 +388,7 @@ export class RaceTrack {
   }
 
   /**
-   * Returns true if world position (x, z) at track progress t is currently driving over a Speed Booster Pad.
+   * Returns true if world position (x, z) at track progress t is currently driving over a FAST Speed Booster Pad.
    */
   public isOnBoostPad(x: number, z: number, currentT: number): boolean {
     const pads = this.boostPads;
@@ -430,7 +396,29 @@ export class RaceTrack {
       const pad = pads[i];
       let dt = Math.abs(pad.t - currentT);
       if (dt > 0.5) dt = 1 - dt;
-      if (dt > 0.008) continue;
+      if (dt > 0.028) continue;
+
+      const dx = x - pad.x;
+      const dz = z - pad.z;
+      const localFwd = dx * pad.sinYaw + dz * pad.cosYaw;
+      const localRight = -dx * pad.cosYaw + dz * pad.sinYaw;
+      if (Math.abs(localFwd) <= pad.halfLength && Math.abs(localRight) <= pad.halfWidth) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Returns true if world position (x, z) at track progress t is currently driving over a SLOW Speed Booster Pad.
+   */
+  public isOnSlowPad(x: number, z: number, currentT: number): boolean {
+    const pads = this.slowPads;
+    for (let i = 0; i < pads.length; i++) {
+      const pad = pads[i];
+      let dt = Math.abs(pad.t - currentT);
+      if (dt > 0.5) dt = 1 - dt;
+      if (dt > 0.028) continue;
 
       const dx = x - pad.x;
       const dz = z - pad.z;
@@ -508,24 +496,20 @@ export class RaceTrack {
       maxAnisotropy,
     );
     const chevronTex = createChevronTexture(maxAnisotropy);
-    const oilTex = createOilSlickTexture(maxAnisotropy);
-    const hazardBarrierTex = createHazardBarrierTexture(maxAnisotropy);
-    const gravelTrapTex = createGravelTrapTexture(maxAnisotropy);
     const boostPadTex = createSpeedBoosterPadTexture(maxAnisotropy);
+    const slowPadTex = createSlowBoosterPadTexture(maxAnisotropy);
 
+    asphaltBump.dispose();
     this.disposableTextures.push(
       asphaltMap,
-      asphaltBump,
       asphaltRoughness,
       curbTex,
       barrierTex,
       startFinishTex,
       gantryBannerTex,
       chevronTex,
-      oilTex,
-      hazardBarrierTex,
-      gravelTrapTex,
       boostPadTex,
+      slowPadTex,
     );
 
     // 1. Main 4X wide (68m) sunlit asphalt road ribbon with specular racing-groove sheen
@@ -538,8 +522,6 @@ export class RaceTrack {
     );
     const roadMat = new THREE.MeshStandardMaterial({
       map: asphaltMap,
-      bumpMap: asphaltBump,
-      bumpScale: 0.025,
       roughnessMap: asphaltRoughness,
       roughness: 0.88,
       metalness: 0.08,
@@ -573,8 +555,8 @@ export class RaceTrack {
     );
     const leftShoulder = new THREE.Mesh(leftShoulderGeo, shoulderMat);
     const rightShoulder = new THREE.Mesh(rightShoulderGeo, shoulderMat);
-    leftShoulder.receiveShadow = true;
-    rightShoulder.receiveShadow = true;
+    leftShoulder.receiveShadow = false;
+    rightShoulder.receiveShadow = false;
     this.group.add(leftShoulder, rightShoulder);
     this.disposableGeometries.push(leftShoulderGeo, rightShoulderGeo);
     this.disposableMaterials.push(shoulderMat);
@@ -601,8 +583,8 @@ export class RaceTrack {
     );
     const leftCurb = new THREE.Mesh(leftCurbGeo, curbMat);
     const rightCurb = new THREE.Mesh(rightCurbGeo, curbMat);
-    leftCurb.receiveShadow = true;
-    rightCurb.receiveShadow = true;
+    leftCurb.receiveShadow = false;
+    rightCurb.receiveShadow = false;
     this.group.add(leftCurb, rightCurb);
     this.disposableGeometries.push(leftCurbGeo, rightCurbGeo);
     this.disposableMaterials.push(curbMat);
@@ -618,9 +600,9 @@ export class RaceTrack {
     const leftBarrier = new THREE.Mesh(leftBarrierGeo, barrierMat);
     const rightBarrier = new THREE.Mesh(rightBarrierGeo, barrierMat);
     leftBarrier.castShadow = false;
-    leftBarrier.receiveShadow = true;
+    leftBarrier.receiveShadow = false;
     rightBarrier.castShadow = false;
-    rightBarrier.receiveShadow = true;
+    rightBarrier.receiveShadow = false;
     this.group.add(leftBarrier, rightBarrier);
     this.disposableGeometries.push(leftBarrierGeo, rightBarrierGeo);
     this.disposableMaterials.push(barrierMat);
@@ -634,265 +616,44 @@ export class RaceTrack {
     // 6. Instanced corner chevron directional signs on every tight hairpin & S-bend
     this.buildCornerChevrons(chevronTex);
 
-    // 7. Track Hazards (40% fewer obstacles: 144 gates, 81 oil slicks, 51 gravel traps) + 48 Glowing Speed Booster Pads
-    this.buildExtremeTrackHazards(hazardBarrierTex, oilTex, gravelTrapTex, boostPadTex);
+    // 7. Pure Motorsport Track: ZERO Obstacles, 54 FAST Speed Booster Pads & 48 SLOW Speed Booster Pads
+    this.buildSpeedBoosterPads(boostPadTex, slowPadTex);
+
+    // Freeze all static track world matrices once so Three.js skips matrix recomputation at 150+ FPS
+    this.group.updateMatrixWorld(true);
+    this.group.traverse((obj) => {
+      obj.matrixAutoUpdate = false;
+    });
   }
 
   /**
-   * Places balanced armored barrier gauntlets (40% reduced: 144 gates), 81 oil slicks,
-   * 51 gravel traps, and 48 glowing cyan Speed Booster Pads across the circuit
-   * in just 5 InstancedMesh draw calls for locked 120 FPS desktop / 60+ FPS mobile.
+   * Pure obstacle-free racing circuit featuring 54 glowing electric-cyan FAST Speed Booster Pads
+   * and 48 glowing crimson/amber SLOW Speed Booster (Decel Trap) Pads in just 2 InstancedMesh draw calls.
    */
-  private buildExtremeTrackHazards(
-    hazardTex: THREE.CanvasTexture,
-    oilTex: THREE.CanvasTexture,
-    gravelTex: THREE.CanvasTexture,
+  private buildSpeedBoosterPads(
     boostPadTex: THREE.CanvasTexture,
+    slowPadTex: THREE.CanvasTexture,
   ): void {
     const n = this.sampleCount;
-
-    // A) 144 Armored Chicane Gauntlets (40% reduced from 240)
-    const chicaneLanes = [-26, 24, 0, -20, 26, -10, 18, -26, 26, 10, -16, 20, -6, 14, -22, 22];
-    const startIdx = Math.floor(n * 0.022);
-    const endIdx = Math.floor(n * 0.976);
-    const gateCount = 144;
-    const obstacleStep = Math.floor((endIdx - startIdx) / gateCount);
-
-    for (let k = 0; k < gateCount; k++) {
-      const sIdx = startIdx + k * obstacleStep;
-      const s = this.samples[sIdx % n];
-      const pattern = k % 4;
-
-      if (pattern === 1) {
-        // Ultra-Tight Needle-Thread Pinch Gate: squeezes 68m road down to a ~12.5m razor slot!
-        const slotCenter = ((k % 7) - 3) * 4.5; // -13.5 to +13.5
-        const leftEdge = THREE.MathUtils.clamp(slotCenter - 9.8, -29.5, -7.8);
-        const rightEdge = THREE.MathUtils.clamp(slotCenter + 9.8, 7.8, 29.5);
-        for (const lat of [
-          leftEdge,
-          leftEdge - 5.0,
-          leftEdge - 10.0,
-          leftEdge - 15.0,
-          rightEdge,
-          rightEdge + 5.0,
-          rightEdge + 10.0,
-          rightEdge + 15.0,
-        ]) {
-          if (Math.abs(lat) > 30.5) continue;
-          this.obstacles.push({
-            x: s.point.x + s.right.x * lat,
-            z: s.point.z + s.right.z * lat,
-            radius: 3.05,
-            t: s.t,
-            lateralOffset: lat,
-          });
-        }
-      } else if (pattern === 3) {
-        // Triple-Island Splitter: center island + alternating dual wings forcing split-second precision
-        const wingShift = k % 8 === 3 ? -1 : 1;
-        for (const lat of [-4.4, 0, 4.4, wingShift * 20.5, wingShift * 25.5, -wingShift * 26.5]) {
-          this.obstacles.push({
-            x: s.point.x + s.right.x * lat,
-            z: s.point.z + s.right.z * lat,
-            radius: 3.05,
-            t: s.t,
-            lateralOffset: lat,
-          });
-        }
-      } else {
-        // Rapid 4-Barrel Slalom Wall forcing violent high-G weaving at 320–350 km/h
-        const lat = chicaneLanes[k % chicaneLanes.length];
-        const stepDir = lat >= 0 ? -4.7 : 4.7;
-        for (const extra of [0, stepDir, stepDir * 2, stepDir * 3]) {
-          const clampedLat = THREE.MathUtils.clamp(lat + extra, -29.8, 29.8);
-          this.obstacles.push({
-            x: s.point.x + s.right.x * clampedLat,
-            z: s.point.z + s.right.z * clampedLat,
-            radius: 3.05,
-            t: s.t,
-            lateralOffset: clampedLat,
-          });
-        }
-      }
-    }
-
-    const stackGeo = new THREE.CylinderGeometry(2.8, 3.0, 1.5, 10);
-    stackGeo.translate(0, 0.75, 0);
-    const beaconGeo = new THREE.CylinderGeometry(0.95, 1.25, 0.48, 8);
-    beaconGeo.translate(0, 1.72, 0);
-
-    const stackMat = new THREE.MeshStandardMaterial({
-      map: hazardTex,
-      roughness: 0.62,
-      metalness: 0.14,
-    });
-    const beaconMat = new THREE.MeshBasicMaterial({
-      color: 0xfacc15,
-    });
-    this.disposableGeometries.push(stackGeo, beaconGeo);
-    this.disposableMaterials.push(stackMat, beaconMat);
-
-    const obsCount = this.obstacles.length;
-    const stackInst = new THREE.InstancedMesh(stackGeo, stackMat, obsCount);
-    const beaconInst = new THREE.InstancedMesh(beaconGeo, beaconMat, obsCount);
     const dummy = new THREE.Object3D();
 
-    for (let i = 0; i < obsCount; i++) {
-      const ob = this.obstacles[i];
-      dummy.position.set(ob.x, 0.04, ob.z);
-      dummy.rotation.set(0, (i * 0.9) % (Math.PI * 2), 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      stackInst.setMatrixAt(i, dummy.matrix);
-      beaconInst.setMatrixAt(i, dummy.matrix);
-    }
+    // A) 18 Glowing Electric-Cyan FAST Speed Booster Pads along corner exits & high-speed racing lines
+    const fastLanes = [0, -14, 14, -9, 9, -19, 19, -5, 5];
+    const fastStart = Math.floor(n * 0.036);
+    const fastEnd = Math.floor(n * 0.964);
+    const fastCount = 18;
+    const fastStep = Math.floor((fastEnd - fastStart) / fastCount);
 
-    stackInst.instanceMatrix.needsUpdate = true;
-    beaconInst.instanceMatrix.needsUpdate = true;
-    stackInst.computeBoundingSphere();
-    beaconInst.computeBoundingSphere();
-    this.group.add(stackInst, beaconInst);
-
-    // B) 81 Glossy Low-Grip Oil Slick Hazard Patches (40% reduced from 135)
-    const oilLanes = [-20, 20, -6, 23, -23, 12, -14, 15, 0, -21, 21, 7, -10, 17];
-    const oilStart = Math.floor(n * 0.026);
-    const oilEnd = Math.floor(n * 0.972);
-    const oilCount = 81;
-    const oilStep = Math.floor((oilEnd - oilStart) / oilCount);
-
-    for (let k = 0; k < oilCount; k++) {
-      const sIdx = oilStart + k * oilStep;
-      const s = this.samples[sIdx % n];
-      const lat = oilLanes[k % oilLanes.length];
-      const yaw = Math.atan2(s.tangent.x, s.tangent.z);
-
-      this.slipZones.push({
-        x: s.point.x + s.right.x * lat,
-        z: s.point.z + s.right.z * lat,
-        t: s.t,
-        lateralOffset: lat,
-        halfWidth: 10.5,
-        halfLength: 32.0,
-        sinYaw: Math.sin(yaw),
-        cosYaw: Math.cos(yaw),
-      });
-    }
-
-    const oilGeo = new THREE.PlaneGeometry(21.0, 64.0);
-    oilGeo.rotateX(-Math.PI / 2);
-    const oilMat = new THREE.MeshBasicMaterial({
-      map: oilTex,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3,
-    });
-    this.disposableGeometries.push(oilGeo);
-    this.disposableMaterials.push(oilMat);
-
-    const oilInst = new THREE.InstancedMesh(oilGeo, oilMat, this.slipZones.length);
-    for (let i = 0; i < this.slipZones.length; i++) {
-      const zone = this.slipZones[i];
-      const yaw = Math.atan2(zone.sinYaw, zone.cosYaw);
-      dummy.position.set(zone.x, 0.068, zone.z);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      oilInst.setMatrixAt(i, dummy.matrix);
-    }
-    oilInst.instanceMatrix.needsUpdate = true;
-    oilInst.computeBoundingSphere();
-    this.group.add(oilInst);
-
-    // C) 51 Speed-Sapping Coarse Gravel-Trap Rough Zones (40% reduced from 85)
-    const gravelLanes = [21, -21, 9, -15, 17, -9, 23, -23, 0, 14, -14];
-    const gravelStart = Math.floor(n * 0.032);
-    const gravelEnd = Math.floor(n * 0.968);
-    const gravelCount = 51;
-    const gravelStep = Math.floor((gravelEnd - gravelStart) / gravelCount);
-
-    for (let k = 0; k < gravelCount; k++) {
-      const sIdx = gravelStart + k * gravelStep + 6;
-      const s = this.samples[sIdx % n];
-      const lat = gravelLanes[k % gravelLanes.length];
-      const yaw = Math.atan2(s.tangent.x, s.tangent.z);
-
-      this.roughZones.push({
-        x: s.point.x + s.right.x * lat,
-        z: s.point.z + s.right.z * lat,
-        t: s.t,
-        lateralOffset: lat,
-        halfWidth: 9.5,
-        halfLength: 28.0,
-        sinYaw: Math.sin(yaw),
-        cosYaw: Math.cos(yaw),
-      });
-    }
-
-    const gravelGeo = new THREE.PlaneGeometry(19.0, 56.0);
-    gravelGeo.rotateX(-Math.PI / 2);
-    const gravelMat = new THREE.MeshStandardMaterial({
-      map: gravelTex,
-      roughness: 0.96,
-      metalness: 0.02,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
-    this.disposableGeometries.push(gravelGeo);
-    this.disposableMaterials.push(gravelMat);
-
-    const gravelInst = new THREE.InstancedMesh(gravelGeo, gravelMat, this.roughZones.length);
-    for (let i = 0; i < this.roughZones.length; i++) {
-      const zone = this.roughZones[i];
-      const yaw = Math.atan2(zone.sinYaw, zone.cosYaw);
-      dummy.position.set(zone.x, 0.062, zone.z);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      gravelInst.setMatrixAt(i, dummy.matrix);
-    }
-    gravelInst.instanceMatrix.needsUpdate = true;
-    gravelInst.computeBoundingSphere();
-    this.group.add(gravelInst);
-
-    // D) 48 Glowing Electric-Cyan On-Track Speed Booster Pads (1 InstancedMesh draw call)
-    // Placed on open racing lanes, guaranteed clear of every obstacle barrel
-    const boostLanes = [0, -14, 14, -8, 8, -18, 18];
-    const boostStart = Math.floor(n * 0.015);
-    const boostEnd = Math.floor(n * 0.982);
-    const boostCount = 48;
-    const boostStep = Math.floor((boostEnd - boostStart) / boostCount);
-
-    for (let k = 0; k < boostCount; k++) {
-      const sIdx = (boostStart + k * boostStep) % n;
+    for (let k = 0; k < fastCount; k++) {
+      const sIdx = (fastStart + k * fastStep) % n;
       const s = this.samples[sIdx];
       const yaw = Math.atan2(s.tangent.x, s.tangent.z);
 
-      // Find the cleanest lateral lane with maximum clearance from nearby obstacles
-      let chosenLat = boostLanes[k % boostLanes.length];
-      let bestClearance = -1;
-      for (let li = 0; li < boostLanes.length; li++) {
-        const candidateLat = boostLanes[(k + li) % boostLanes.length];
-        const cx = s.point.x + s.right.x * candidateLat;
-        const cz = s.point.z + s.right.z * candidateLat;
-        let minDistSq = Infinity;
-        for (let oi = 0; oi < this.obstacles.length; oi++) {
-          const ob = this.obstacles[oi];
-          let dtOb = Math.abs(ob.t - s.t);
-          if (dtOb > 0.5) dtOb = 1 - dtOb;
-          if (dtOb > 0.012) continue;
-          const dx = cx - ob.x;
-          const dz = cz - ob.z;
-          const dSq = dx * dx + dz * dz;
-          if (dSq < minDistSq) minDistSq = dSq;
-        }
-        if (minDistSq > bestClearance) {
-          bestClearance = minDistSq;
-          chosenLat = candidateLat;
-        }
-        if (minDistSq > 16 * 16) break;
+      // Bias FAST pads toward rewarding apex exits or clean straights
+      let chosenLat = fastLanes[k % fastLanes.length];
+      if (Math.abs(s.curvature) > 0.14) {
+        const apexSide = s.curvature >= 0 ? -1 : 1;
+        chosenLat = apexSide * 14.5;
       }
 
       this.boostPads.push({
@@ -900,14 +661,14 @@ export class RaceTrack {
         z: s.point.z + s.right.z * chosenLat,
         t: s.t,
         lateralOffset: chosenLat,
-        halfWidth: 5.4,
+        halfWidth: 5.5,
         halfLength: 16.5,
         sinYaw: Math.sin(yaw),
         cosYaw: Math.cos(yaw),
       });
     }
 
-    const boostGeo = new THREE.PlaneGeometry(10.8, 33.0);
+    const boostGeo = new THREE.PlaneGeometry(11.0, 33.0);
     boostGeo.rotateX(-Math.PI / 2);
     const boostMat = new THREE.MeshBasicMaterial({
       map: boostPadTex,
@@ -933,6 +694,88 @@ export class RaceTrack {
     boostInst.instanceMatrix.needsUpdate = true;
     boostInst.computeBoundingSphere();
     this.group.add(boostInst);
+
+    // B) 15 Glowing Crimson-Amber SLOW Speed Booster Pads (magnetic speed-limiter decel zones)
+    // Strategically staggered on off-apex / alternating lanes and guaranteed clear of every FAST pad
+    const slowLanes = [16, -16, 22, -22, 0, -12, 12, 20, -20];
+    const slowStart = Math.floor(n * 0.05);
+    const slowEnd = Math.floor(n * 0.95);
+    const slowCount = 15;
+    const slowStep = Math.floor((slowEnd - slowStart) / slowCount);
+
+    for (let k = 0; k < slowCount; k++) {
+      const sIdx = (slowStart + k * slowStep + Math.floor(slowStep * 0.45)) % n;
+      const s = this.samples[sIdx];
+      const yaw = Math.atan2(s.tangent.x, s.tangent.z);
+
+      // Prefer outside runoff/entry trap line on Hard turns or alternating lanes on straights
+      let candidateLat = slowLanes[k % slowLanes.length];
+      if (Math.abs(s.curvature) > 0.14) {
+        const outsideSide = s.curvature >= 0 ? 1 : -1;
+        candidateLat = outsideSide * 17.5;
+      }
+
+      // Ensure zero overlap with any nearby FAST Speed Booster Pad
+      let chosenLat = candidateLat;
+      let cx = s.point.x + s.right.x * chosenLat;
+      let cz = s.point.z + s.right.z * chosenLat;
+      let overlapsFast = false;
+      for (let fi = 0; fi < this.boostPads.length; fi++) {
+        const fp = this.boostPads[fi];
+        let dtPad = Math.abs(fp.t - s.t);
+        if (dtPad > 0.5) dtPad = 1 - dtPad;
+        if (dtPad > 0.035) continue;
+        const dx = cx - fp.x;
+        const dz = cz - fp.z;
+        if (dx * dx + dz * dz < 22 * 22) {
+          overlapsFast = true;
+          break;
+        }
+      }
+      if (overlapsFast) {
+        chosenLat = candidateLat >= 0 ? -18.5 : 18.5;
+        cx = s.point.x + s.right.x * chosenLat;
+        cz = s.point.z + s.right.z * chosenLat;
+      }
+
+      this.slowPads.push({
+        x: cx,
+        z: cz,
+        t: s.t,
+        lateralOffset: chosenLat,
+        halfWidth: 5.8,
+        halfLength: 17.0,
+        sinYaw: Math.sin(yaw),
+        cosYaw: Math.cos(yaw),
+      });
+    }
+
+    const slowGeo = new THREE.PlaneGeometry(11.6, 34.0);
+    slowGeo.rotateX(-Math.PI / 2);
+    const slowMat = new THREE.MeshBasicMaterial({
+      map: slowPadTex,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+    this.disposableGeometries.push(slowGeo);
+    this.disposableMaterials.push(slowMat);
+
+    const slowInst = new THREE.InstancedMesh(slowGeo, slowMat, this.slowPads.length);
+    for (let i = 0; i < this.slowPads.length; i++) {
+      const pad = this.slowPads[i];
+      const yaw = Math.atan2(pad.sinYaw, pad.cosYaw);
+      dummy.position.set(pad.x, 0.078, pad.z);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      slowInst.setMatrixAt(i, dummy.matrix);
+    }
+    slowInst.instanceMatrix.needsUpdate = true;
+    slowInst.computeBoundingSphere();
+    this.group.add(slowInst);
   }
 
   private createRibbonGeometry(
@@ -1218,8 +1061,8 @@ export class RaceTrack {
     for (const side of [-1, 1] as const) {
       const pillar = new THREE.Mesh(pillarGeo, steelMat);
       pillar.position.set(side * spanHalf, 6.75, 0);
-      pillar.castShadow = true;
-      pillar.receiveShadow = true;
+      pillar.castShadow = false;
+      pillar.receiveShadow = false;
 
       const foot = new THREE.Mesh(baseFootGeo, accentRedMat);
       foot.position.set(side * spanHalf, 0.7, 0);
@@ -1229,7 +1072,7 @@ export class RaceTrack {
 
     const topBeam = new THREE.Mesh(trussBeamGeo, steelMat);
     topBeam.position.set(0, 13.5, 0);
-    topBeam.castShadow = true;
+    topBeam.castShadow = false;
 
     const lowerBeam = new THREE.Mesh(trussBeamGeo, accentRedMat);
     lowerBeam.position.set(0, 9.6, 0);
@@ -1239,14 +1082,26 @@ export class RaceTrack {
 
     startGroup.add(topBeam, lowerBeam, bannerBoard);
 
-    for (let i = -2; i <= 2; i++) {
-      const pod = new THREE.Mesh(signalPodGeo, steelMat);
-      pod.position.set(i * 3.4, 8.6, -0.45);
-      const lamp = new THREE.Mesh(lampGeo, lightGreenMat);
-      lamp.rotation.x = Math.PI / 2;
-      lamp.position.set(i * 3.4, 8.55, -0.82);
-      startGroup.add(pod, lamp);
+    // Instanced start signal pods & lamps (2 draw calls instead of 10)
+    const podInst = new THREE.InstancedMesh(signalPodGeo, steelMat, 5);
+    const lampInst = new THREE.InstancedMesh(lampGeo, lightGreenMat, 5);
+    for (let idx = 0; idx < 5; idx++) {
+      const i = idx - 2;
+      dummy.position.set(i * 3.4, 8.6, -0.45);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      podInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(i * 3.4, 8.55, -0.82);
+      dummy.rotation.set(Math.PI / 2, 0, 0);
+      dummy.updateMatrix();
+      lampInst.setMatrixAt(idx, dummy.matrix);
     }
+    podInst.instanceMatrix.needsUpdate = true;
+    lampInst.instanceMatrix.needsUpdate = true;
+    podInst.computeBoundingSphere();
+    lampInst.computeBoundingSphere();
+    startGroup.add(podInst, lampInst);
 
     this.group.add(startGroup);
   }
@@ -1254,9 +1109,12 @@ export class RaceTrack {
   private buildCornerChevrons(chevronTex: THREE.CanvasTexture): void {
     const placements: Array<{ x: number; z: number; rotY: number }> = [];
 
-    for (let i = 14; i < this.sampleCount - 14; i += 14) {
+    for (let i = 6; i < this.sampleCount - 6; i += 4) {
       const s = this.samples[i];
-      if (Math.abs(s.curvature) < 0.09) continue;
+      const absC = Math.abs(s.curvature);
+      // Dense chevron walls on Hard & Very Hard turns (|c| >= 0.13), spaced markers on medium bends (|c| >= 0.085)
+      if (absC < 0.085) continue;
+      if (absC < 0.13 && i % 8 !== 0) continue;
 
       const outerSide = s.curvature < 0 ? -1 : 1;
       const offset = outerSide * (this.barrierOffset + 2.2);

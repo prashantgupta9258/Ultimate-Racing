@@ -698,36 +698,82 @@ export function createGravelTrapTexture(maxAnisotropy: number): THREE.CanvasText
 }
 
 /**
- * Glowing electric-cyan triple-chevron on-track Speed Booster Pad texture.
+ * Glowing electric-cyan triple-chevron on-track FAST Speed Booster Pad texture.
  */
 export function createSpeedBoosterPadTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(256, 512);
   ctx.clearRect(0, 0, 256, 512);
 
-  // Dark metallic runway plate with neon cyan border glow
+  // Dark metallic runway plate with neon cyan/emerald border glow
   const plateGrad = ctx.createLinearGradient(0, 0, 0, 512);
-  plateGrad.addColorStop(0, 'rgba(6, 182, 212, 0.18)');
-  plateGrad.addColorStop(0.5, 'rgba(14, 165, 233, 0.34)');
-  plateGrad.addColorStop(1, 'rgba(6, 182, 212, 0.18)');
+  plateGrad.addColorStop(0, 'rgba(6, 182, 212, 0.24)');
+  plateGrad.addColorStop(0.5, 'rgba(14, 165, 233, 0.44)');
+  plateGrad.addColorStop(1, 'rgba(6, 182, 212, 0.24)');
   ctx.fillStyle = plateGrad;
   ctx.fillRect(14, 8, 228, 496);
 
   // Crisp glowing cyan side rails
   ctx.fillStyle = '#38bdf8';
-  ctx.fillRect(10, 8, 10, 496);
-  ctx.fillRect(236, 8, 10, 496);
+  ctx.fillRect(8, 8, 12, 496);
+  ctx.fillRect(236, 8, 12, 496);
 
   // Four stacked glowing forward chevrons pointing toward +Z (bottom-to-top in UV -> forward)
   for (let i = 0; i < 4; i++) {
     const baseY = 66 + i * 114;
-    ctx.fillStyle = i % 2 === 0 ? '#67e8f9' : '#e0f2fe';
+    ctx.fillStyle = i % 2 === 0 ? '#67e8f9' : '#f0f9ff';
     ctx.beginPath();
-    ctx.moveTo(128, baseY - 38);
-    ctx.lineTo(212, baseY + 26);
-    ctx.lineTo(212, baseY + 62);
+    ctx.moveTo(128, baseY - 40);
+    ctx.lineTo(214, baseY + 26);
+    ctx.lineTo(214, baseY + 64);
     ctx.lineTo(128, baseY - 2);
-    ctx.lineTo(44, baseY + 62);
-    ctx.lineTo(44, baseY + 26);
+    ctx.lineTo(42, baseY + 64);
+    ctx.lineTo(42, baseY + 26);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+/**
+ * Glowing crimson-amber reverse-chevron on-track SLOW Speed Booster (Decel Trap) Pad texture.
+ */
+export function createSlowBoosterPadTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 512);
+  ctx.clearRect(0, 0, 256, 512);
+
+  // Dark crimson magnetic-drag plate with high-visibility amber-red rails
+  const plateGrad = ctx.createLinearGradient(0, 0, 0, 512);
+  plateGrad.addColorStop(0, 'rgba(185, 28, 28, 0.28)');
+  plateGrad.addColorStop(0.5, 'rgba(220, 38, 38, 0.50)');
+  plateGrad.addColorStop(1, 'rgba(185, 28, 28, 0.28)');
+  ctx.fillStyle = plateGrad;
+  ctx.fillRect(14, 8, 228, 496);
+
+  // High-visibility warning side rails (red/amber alternating dashes)
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(8, 8, 12, 496);
+  ctx.fillRect(236, 8, 12, 496);
+  ctx.fillStyle = '#fbbf24';
+  for (let y = 16; y < 492; y += 64) {
+    ctx.fillRect(8, y, 12, 26);
+    ctx.fillRect(236, y, 12, 26);
+  }
+
+  // Four stacked glowing REVERSE chevrons pointing backward (braking/deceleration cue)
+  for (let i = 0; i < 4; i++) {
+    const baseY = 66 + i * 114;
+    ctx.fillStyle = i % 2 === 0 ? '#fca5a5' : '#fde047';
+    ctx.beginPath();
+    ctx.moveTo(128, baseY + 62);
+    ctx.lineTo(214, baseY - 4);
+    ctx.lineTo(214, baseY - 40);
+    ctx.lineTo(128, baseY + 24);
+    ctx.lineTo(42, baseY - 40);
+    ctx.lineTo(42, baseY - 4);
     ctx.closePath();
     ctx.fill();
   }

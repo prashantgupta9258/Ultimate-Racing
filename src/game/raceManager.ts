@@ -28,6 +28,7 @@ export interface RaceManagerUpdateResult {
   playerGainedPosition: boolean;
   nearestAiDistance: number;
   nearestAiSpeedKmh: number;
+  playerInSlipstream: boolean;
 }
 
 interface CollisionBody {
@@ -71,9 +72,28 @@ export class RaceManager {
   private overtakeBannerText: string | null = null;
   private overtakeBannerTimer = 0;
 
-  // Pre-allocated arrays for zero per-frame garbage collection
+  // Pre-allocated arrays & pools for ZERO per-frame garbage collection at 150+ FPS
   private readonly nearbySnapshots: NearbyRacerSnapshot[] = [];
   private readonly collisionBodies: CollisionBody[] = [];
+  private readonly standingsPool: RacerStanding[] = [];
+  private readonly minimapPool: MinimapRacer[] = [];
+  private readonly soloMinimapPool: MinimapRacer[] = [
+    { id: 'player', x: 0, z: 0, color: '#d91c24', isPlayer: true },
+  ];
+  private readonly reusableResult: RaceManagerUpdateResult = {
+    canMove: false,
+    countdownChanged: false,
+    countdownStep: -1,
+    countdownText: null,
+    playerCollisionIntensity: 0,
+    collisionSparks: [],
+    playerOvertakeText: null,
+    playerGainedPosition: false,
+    nearestAiDistance: Infinity,
+    nearestAiSpeedKmh: 0,
+    playerInSlipstream: false,
+  };
+  private standingsTimer = 0;
 
   constructor(track: RaceTrack, playerPhysics: ArcadeCarPhysics) {
     this.track = track;
@@ -116,6 +136,23 @@ export class RaceManager {
         forwardSpeed: 0,
         lateralOffset: 0,
         trackT: 0,
+      });
+      this.standingsPool.push({
+        id: '',
+        name: '',
+        color: '#ffffff',
+        isPlayer: false,
+        position: i + 1,
+        lap: 1,
+        finished: false,
+        progress: 0,
+      });
+      this.minimapPool.push({
+        id: '',
+        x: 0,
+        z: 0,
+        color: '#ffffff',
+        isPlayer: false,
       });
     }
 
@@ -309,18 +346,18 @@ export class RaceManager {
         }
       : this.advanceCountdown(clampedDt, isPlaying);
 
-    const result: RaceManagerUpdateResult = {
-      canMove: false,
-      countdownChanged: cd.countdownChanged,
-      countdownStep: cd.countdownStep,
-      countdownText: cd.countdownText,
-      playerCollisionIntensity: 0,
-      collisionSparks: [],
-      playerOvertakeText: this.overtakeBannerText,
-      playerGainedPosition: false,
-      nearestAiDistance: Infinity,
-      nearestAiSpeedKmh: 0,
-    };
+    const result = this.reusableResult;
+    result.canMove = false;
+    result.countdownChanged = cd.countdownChanged;
+    result.countdownStep = cd.countdownStep;
+    result.countdownText = cd.countdownText;
+    result.playerCollisionIntensity = 0;
+    result.collisionSparks.length = 0;
+    result.playerOvertakeText = this.overtakeBannerText;
+    result.playerGainedPosition = false;
+    result.nearestAiDistance = Infinity;
+    result.nearestAiSpeedKmh = 0;
+    result.playerInSlipstream = false;
 
     const canMove = (isPlaying || isFinished) && this.countdownStep <= 0;
     result.canMove = canMove;
@@ -329,7 +366,11 @@ export class RaceManager {
       this.overtakeBannerText = null;
       this.overtakeBannerTimer = 0;
       if (isPlaying || isFinished) {
-        this.computeStandings(isFinished);
+        this.standingsTimer += clampedDt;
+        if (this.standingsTimer >= 0.05 || isFinished) {
+          this.standingsTimer = 0;
+          this.computeStandings(isFinished);
+        }
       }
       return result;
     }
@@ -353,9 +394,11 @@ export class RaceManager {
       snap.trackT = ai.state.trackT;
     }
 
-    // 2. Step all 29 10X-smarter AI opponents
+    // 2. Step all 29 smart AI opponents + zero-GC player slipstream drafting detection
     const raceTimeMs = this.playerPhysics.raceTimeMs;
     const playerPos = this.playerPhysics.state.position;
+    const playerSinY = Math.sin(this.playerPhysics.state.yaw);
+    const playerCosY = Math.cos(this.playerPhysics.state.yaw);
     const playerProgress = this.playerPhysics.getTotalProgress();
     let nearestDistSq = Infinity;
 
@@ -369,6 +412,17 @@ export class RaceManager {
       if (dSq < nearestDistSq) {
         nearestDistSq = dSq;
         result.nearestAiSpeedKmh = ai.state.speedKmh;
+      }
+
+      // Aerodynamic Slipstream Pocket: rival 4m–38m directly ahead within +/- 3.5m lateral wake
+      if (!result.playerInSlipstream && dSq > 16 && dSq < 38 * 38) {
+        const localFwd = dx * playerSinY + dz * playerCosY;
+        if (localFwd > 4.0 && localFwd < 38.0) {
+          const localLeft = dx * playerCosY - dz * playerSinY;
+          if (Math.abs(localLeft) < 3.5) {
+            result.playerInSlipstream = true;
+          }
+        }
       }
     }
     if (nearestDistSq < Infinity) {
@@ -398,22 +452,26 @@ export class RaceManager {
     }
 
     if (isPlaying || isFinished) {
-      this.computeStandings(isFinished);
+      this.standingsTimer += clampedDt;
+      if (this.standingsTimer >= 0.05 || isFinished) {
+        this.standingsTimer = 0;
+        this.computeStandings(isFinished);
 
-      if (
-        isPlaying &&
-        canMove &&
-        this.playerPhysics.raceTimeMs > 1800 &&
-        this.playerPosition < this.prevPlayerPosition &&
-        this.overtakeCooldown <= 0
-      ) {
-        this.overtakeBannerText =
-          this.playerPosition === 1 ? 'TAKING THE LEAD! P1' : `OVERTAKE! P${this.playerPosition}`;
-        this.overtakeBannerTimer = 1.65;
-        this.overtakeCooldown = 1.4;
-        result.playerGainedPosition = true;
+        if (
+          isPlaying &&
+          canMove &&
+          this.playerPhysics.raceTimeMs > 1800 &&
+          this.playerPosition < this.prevPlayerPosition &&
+          this.overtakeCooldown <= 0
+        ) {
+          this.overtakeBannerText =
+            this.playerPosition === 1 ? 'TAKING THE LEAD! P1' : `OVERTAKE! P${this.playerPosition}`;
+          this.overtakeBannerTimer = 1.65;
+          this.overtakeCooldown = 1.4;
+          result.playerGainedPosition = true;
+        }
+        this.prevPlayerPosition = this.playerPosition;
       }
-      this.prevPlayerPosition = this.playerPosition;
     }
 
     result.playerOvertakeText = this.overtakeBannerText;
@@ -538,49 +596,42 @@ export class RaceManager {
       this.standings = [];
       this.playerPosition = 1;
       this.opponentsBeaten = 0;
-      this.minimapRacers = [
-        {
-          id: 'player',
-          x: this.playerPhysics.state.position.x,
-          z: this.playerPhysics.state.position.z,
-          color: this.playerColorHex,
-          isPlayer: true,
-        },
-      ];
+      const solo = this.soloMinimapPool[0];
+      solo.x = this.playerPhysics.state.position.x;
+      solo.z = this.playerPhysics.state.position.z;
+      solo.color = this.playerColorHex;
+      this.minimapRacers = this.soloMinimapPool;
       return;
     }
 
-    const entries: RacerStanding[] = [];
-
+    const entries = this.standingsPool;
     const playerProgress = playerFinished
       ? this.playerPhysics.totalLaps +
         0.5 +
         Math.max(0, 1 - this.playerPhysics.raceTimeMs / 1800000)
       : this.playerPhysics.getTotalProgress();
 
-    entries.push({
-      id: 'player',
-      name: 'YOU',
-      color: this.playerColorHex,
-      isPlayer: true,
-      position: 1,
-      lap: Math.min(this.playerPhysics.currentLap, this.playerPhysics.totalLaps),
-      finished: playerFinished,
-      progress: playerProgress,
-    });
+    const pEntry = entries[0];
+    pEntry.id = 'player';
+    pEntry.name = 'YOU';
+    pEntry.color = this.playerColorHex;
+    pEntry.isPlayer = true;
+    pEntry.position = 1;
+    pEntry.lap = Math.min(this.playerPhysics.currentLap, this.playerPhysics.totalLaps);
+    pEntry.finished = playerFinished;
+    pEntry.progress = playerProgress;
 
     for (let i = 0; i < this.aiRacers.length; i++) {
       const ai = this.aiRacers[i];
-      entries.push({
-        id: ai.profile.id,
-        name: ai.profile.name,
-        color: ai.profile.colorHex,
-        isPlayer: false,
-        position: 1,
-        lap: Math.min(ai.currentLap, ai.totalLaps),
-        finished: ai.finished,
-        progress: ai.getTotalProgress(),
-      });
+      const e = entries[i + 1];
+      e.id = ai.profile.id;
+      e.name = ai.profile.name;
+      e.color = ai.profile.colorHex;
+      e.isPlayer = false;
+      e.position = 1;
+      e.lap = Math.min(ai.currentLap, ai.totalLaps);
+      e.finished = ai.finished;
+      e.progress = ai.getTotalProgress();
     }
 
     entries.sort((a, b) => b.progress - a.progress);
@@ -595,24 +646,22 @@ export class RaceManager {
     this.standings = entries;
     this.opponentsBeaten = Math.max(0, this.totalRacers - this.playerPosition);
 
-    const markers: MinimapRacer[] = [];
+    const markers = this.minimapPool;
     for (let i = 0; i < this.aiRacers.length; i++) {
       const ai = this.aiRacers[i];
-      markers.push({
-        id: ai.profile.id,
-        x: ai.state.position.x,
-        z: ai.state.position.z,
-        color: ai.profile.colorHex,
-        isPlayer: false,
-      });
+      const m = markers[i];
+      m.id = ai.profile.id;
+      m.x = ai.state.position.x;
+      m.z = ai.state.position.z;
+      m.color = ai.profile.colorHex;
+      m.isPlayer = false;
     }
-    markers.push({
-      id: 'player',
-      x: this.playerPhysics.state.position.x,
-      z: this.playerPhysics.state.position.z,
-      color: this.playerColorHex,
-      isPlayer: true,
-    });
+    const pm = markers[this.aiRacers.length];
+    pm.id = 'player';
+    pm.x = this.playerPhysics.state.position.x;
+    pm.z = this.playerPhysics.state.position.z;
+    pm.color = this.playerColorHex;
+    pm.isPlayer = true;
     this.minimapRacers = markers;
   }
 

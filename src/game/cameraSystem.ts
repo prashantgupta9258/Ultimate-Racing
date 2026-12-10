@@ -86,6 +86,7 @@ export class RacingCameraSystem {
   private smoothedYaw = Math.PI;
   private initialized = false;
   private boostBlend = 0;
+  private slowBlend = 0;
   private boostShakePhase = 0;
 
   // 3D Garage showroom camera state
@@ -203,12 +204,18 @@ export class RacingCameraSystem {
     const preset = CAMERA_PRESETS[this.mode];
     const speedNorm = THREE.MathUtils.clamp(car.speedKmh / 320, 0, 1);
 
-    // Smooth Speed Booster cinematic punch (wider FOV + slight pullback + micro tremor)
+    // Smooth Fast Speed Booster punch (+FOV, pullback) vs Slow Speed Booster drag (-FOV, forward dip)
     const targetBoost = car.isBoosting ? 1 : 0;
+    const targetSlow = car.isSlowed ? 1 : 0;
     this.boostBlend = THREE.MathUtils.lerp(
       this.boostBlend,
       targetBoost,
       1 - Math.exp(-(targetBoost > 0 ? 7.5 : 4.2) * clampedDt),
+    );
+    this.slowBlend = THREE.MathUtils.lerp(
+      this.slowBlend,
+      targetSlow,
+      1 - Math.exp(-(targetSlow > 0 ? 8.0 : 4.5) * clampedDt),
     );
     if (this.boostBlend > 0.02) {
       this.boostShakePhase += clampedDt * 58;
@@ -228,7 +235,9 @@ export class RacingCameraSystem {
     this._right.set(-cosY, 0, sinY);
 
     const cornerLookShift = preset.rigidAttach ? 0 : -car.steerAngle * 1.45;
-    const speedPullback = preset.rigidAttach ? 0 : speedNorm * 0.9 + this.boostBlend * 0.92;
+    const speedPullback = preset.rigidAttach
+      ? 0
+      : speedNorm * 0.9 + this.boostBlend * 0.92 - this.slowBlend * 0.55;
 
     this._desiredPos
       .copy(car.position)
@@ -258,7 +267,8 @@ export class RacingCameraSystem {
       this.currentLookTarget.lerp(this._desiredLook, lookAlpha);
     }
 
-    const targetFov = preset.baseFov + speedNorm * preset.maxFovBoost + this.boostBlend * 10.5;
+    const targetFov =
+      preset.baseFov + speedNorm * preset.maxFovBoost + this.boostBlend * 10.5 - this.slowBlend * 5.5;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov = THREE.MathUtils.lerp(
         this.camera.fov,

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Camera,
   ChevronDown,
@@ -72,9 +72,10 @@ export function RacingHUD({
     playerMapX = minimap.offsetX + (telemetry.carX - minimap.minX) * minimap.scale;
     playerMapY = minimap.offsetY + (telemetry.carZ - minimap.minZ) * minimap.scale;
   }
-  const minimapPolyline = minimap
-    ? minimap.points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
-    : '';
+  const minimapPolyline = useMemo(
+    () => (minimap ? minimap.points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ') : ''),
+    [minimap],
+  );
   const markerRotationDeg = -(telemetry.carYaw * 180) / Math.PI + 180;
 
   const isGoCountdown = telemetry.countdownStep === 0;
@@ -427,15 +428,25 @@ export function RacingHUD({
           {telemetry.controllerMode !== 'auto_accelerate_tilt' && (
             <div
               className={`bg-[#0b0e14]/86 border rounded-lg px-3.5 py-2 flex items-center gap-3 ${
-                telemetry.isBoosting
-                  ? 'border-sky-400/75 shadow-[0_0_16px_rgba(56,189,248,0.35)]'
-                  : 'border-white/14'
+                telemetry.isSlowed
+                  ? 'border-red-500/80 shadow-[0_0_16px_rgba(239,68,68,0.4)]'
+                  : telemetry.isBoosting
+                    ? 'border-sky-400/75 shadow-[0_0_16px_rgba(56,189,248,0.35)]'
+                    : telemetry.inSlipstream
+                      ? 'border-emerald-400/70'
+                      : 'border-white/14'
               }`}
             >
               <div className="flex items-baseline gap-1.5">
                 <span
                   className={`font-telemetry font-bold text-2xl sm:text-3xl leading-none ${
-                    telemetry.isBoosting ? 'text-sky-300' : 'text-white'
+                    telemetry.isSlowed
+                      ? 'text-red-400'
+                      : telemetry.isBoosting
+                        ? 'text-sky-300'
+                        : telemetry.inSlipstream
+                          ? 'text-emerald-300'
+                          : 'text-white'
                   }`}
                 >
                   {telemetry.speedKmh}
@@ -452,7 +463,7 @@ export function RacingHUD({
                 </span>
               </div>
               <div className="w-px h-6 bg-white/12" aria-hidden="true" />
-              <div className="flex flex-col gap-1 min-w-[64px]">
+              <div className="flex flex-col gap-1 min-w-[60px]">
                 <div className="flex items-center justify-between gap-1 text-[9px] font-semibold tracking-wider">
                   <span className="inline-flex items-center gap-0.5 text-sky-400">
                     <Zap className="w-2.5 h-2.5" />
@@ -466,6 +477,35 @@ export function RacingHUD({
                       telemetry.isBoosting ? 'bg-sky-300' : 'bg-sky-500'
                     }`}
                     style={{ width: `${Math.max(0, Math.min(100, telemetry.boostCharge))}%` }}
+                  />
+                </div>
+              </div>
+              <div className="w-px h-6 bg-white/12" aria-hidden="true" />
+              <div className="flex flex-col gap-1 min-w-[54px]">
+                <div className="flex items-center justify-between gap-1 text-[9px] font-semibold tracking-wider">
+                  <span className="text-slate-400">TIRE</span>
+                  <span
+                    className={`font-telemetry ${
+                      telemetry.tireGrip < 50
+                        ? 'text-red-400'
+                        : telemetry.tireGrip < 72
+                          ? 'text-amber-300'
+                          : 'text-emerald-300'
+                    }`}
+                  >
+                    {telemetry.tireGrip}%
+                  </span>
+                </div>
+                <div className="w-full h-1.5 bg-white/12 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-[width] duration-150 ${
+                      telemetry.tireGrip < 50
+                        ? 'bg-red-500'
+                        : telemetry.tireGrip < 72
+                          ? 'bg-amber-400'
+                          : 'bg-emerald-400'
+                    }`}
+                    style={{ width: `${Math.max(0, Math.min(100, telemetry.tireGrip))}%` }}
                   />
                 </div>
               </div>
@@ -520,12 +560,16 @@ export function RacingHUD({
             </div>
           </div>
 
-          {/* Bottom-Right: Digital Speedometer (KM/H), Gear, Curved Tachometer & Speed Booster Bar */}
+          {/* Bottom-Right: Digital Speedometer (KM/H), Gear, Curved Tachometer, Speed Booster & Tire Grip */}
           <div
             className={`bg-[#0b0e14]/88 border rounded-lg px-4 py-3 sm:px-5 sm:py-3.5 min-w-[178px] sm:min-w-[210px] flex flex-col items-center ${
-              telemetry.isBoosting
-                ? 'border-sky-400/70 shadow-[0_0_20px_rgba(56,189,248,0.28)]'
-                : 'border-white/14'
+              telemetry.isSlowed
+                ? 'border-red-500/80 shadow-[0_0_20px_rgba(239,68,68,0.34)]'
+                : telemetry.isBoosting
+                  ? 'border-sky-400/70 shadow-[0_0_20px_rgba(56,189,248,0.28)]'
+                  : telemetry.inSlipstream
+                    ? 'border-emerald-400/70'
+                    : 'border-white/14'
             }`}
           >
             <div className="relative w-[132px] sm:w-[144px] h-[76px] sm:h-[84px] flex items-end justify-center">
@@ -546,7 +590,13 @@ export function RacingHUD({
                 <path
                   d="M 16 74 A 56 56 0 0 1 128 74"
                   fill="none"
-                  stroke={telemetry.isBoosting ? '#38bdf8' : rpmStrokeColor}
+                  stroke={
+                    telemetry.isSlowed
+                      ? '#ef4444'
+                      : telemetry.isBoosting
+                        ? '#38bdf8'
+                        : rpmStrokeColor
+                  }
                   strokeWidth="9"
                   strokeLinecap="round"
                   strokeDasharray={arcCircumference}
@@ -557,7 +607,13 @@ export function RacingHUD({
               <div className="relative text-center pb-0.5">
                 <div
                   className={`font-telemetry font-bold text-3xl sm:text-4xl leading-none tracking-tight ${
-                    telemetry.isBoosting ? 'text-sky-300' : 'text-white'
+                    telemetry.isSlowed
+                      ? 'text-red-400'
+                      : telemetry.isBoosting
+                        ? 'text-sky-300'
+                        : telemetry.inSlipstream
+                          ? 'text-emerald-300'
+                          : 'text-white'
                   }`}
                 >
                   {telemetry.speedKmh}
@@ -577,11 +633,15 @@ export function RacingHUD({
               </div>
 
               <div className="flex items-center gap-2 text-[11px] font-semibold">
-                {telemetry.isBoosting ? (
+                {telemetry.isSlowed ? (
+                  <span className="text-red-400">SLOWED</span>
+                ) : telemetry.isBoosting ? (
                   <span className="text-sky-300 inline-flex items-center gap-1">
                     <Zap className="w-3 h-3" />
                     BOOST
                   </span>
+                ) : telemetry.inSlipstream ? (
+                  <span className="text-emerald-300">DRAFT</span>
                 ) : telemetry.isHandbraking ? (
                   <span className="text-amber-400">HANDBRAKE</span>
                 ) : telemetry.isBraking ? (
@@ -601,7 +661,7 @@ export function RacingHUD({
                 </span>
                 <span className="font-telemetry text-slate-200">{telemetry.boostCharge}%</span>
               </div>
-              <div className="w-full h-2 bg-white/12 rounded-full overflow-hidden">
+              <div className="w-full h-1.5 bg-white/12 rounded-full overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-[width] duration-75 ${
                     telemetry.isBoosting
@@ -609,6 +669,36 @@ export function RacingHUD({
                       : 'bg-sky-500'
                   }`}
                   style={{ width: `${Math.max(0, Math.min(100, telemetry.boostCharge))}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Real Motorsport Tire Grip Indicator */}
+            <div className="w-full mt-1.5">
+              <div className="flex items-center justify-between text-[10px] font-semibold tracking-wider mb-1">
+                <span className="text-slate-400">TIRE GRIP</span>
+                <span
+                  className={`font-telemetry ${
+                    telemetry.tireGrip < 50
+                      ? 'text-red-400'
+                      : telemetry.tireGrip < 72
+                        ? 'text-amber-300'
+                        : 'text-emerald-300'
+                  }`}
+                >
+                  {telemetry.tireGrip}%
+                </span>
+              </div>
+              <div className="w-full h-1.5 bg-white/12 rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-[width] duration-150 ${
+                    telemetry.tireGrip < 50
+                      ? 'bg-red-500'
+                      : telemetry.tireGrip < 72
+                        ? 'bg-amber-400'
+                        : 'bg-emerald-400'
+                  }`}
+                  style={{ width: `${Math.max(0, Math.min(100, telemetry.tireGrip))}%` }}
                 />
               </div>
             </div>

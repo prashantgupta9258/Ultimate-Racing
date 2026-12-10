@@ -110,6 +110,10 @@ export interface CarPhysicsState {
   boostCharge?: number; // 0..100
   isBoosting?: boolean;
   onBoostPad?: boolean;
+  onSlowPad?: boolean;
+  isSlowed?: boolean;
+  inSlipstream?: boolean;
+  tireGrip?: number; // 35..100 %
 }
 
 export interface TrackObstacle {
@@ -182,6 +186,9 @@ export interface RaceTelemetry {
   isHandbraking: boolean;
   boostCharge: number; // 0..100
   isBoosting: boolean;
+  isSlowed: boolean;
+  inSlipstream: boolean;
+  tireGrip: number; // 35..100 %
   wrongWay: boolean;
   onSlipSurface: boolean;
   onRoughSurface: boolean;
