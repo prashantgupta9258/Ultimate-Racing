@@ -656,8 +656,14 @@ export class RacingEngine {
       this.cameraSystem.update(this.physics.state, this.phase, dt);
     }
 
-    // 8. Update procedural audio (silenced cleanly in menu/garage/modes/paused/finished)
+    // 8. Update hybrid real-car sample & motorsport audio (silenced cleanly in menu/garage/modes/paused/finished)
     const drive = this.physics.getDrivetrainTelemetry();
+    const throttleActive =
+      playerCanDrive &&
+      (this.input.state.accelerate ||
+        (this.input.state.throttleAxis ?? 0) > 0.1 ||
+        Boolean(this.physics.state.isBoosting));
+    const numericGear = Number(drive.gear) || 1;
     this.audio.update(
       playerCanDrive ? drive.rpmNormalized : 0.16,
       playerCanDrive ? this.physics.state.driftIntensity : 0,
@@ -666,6 +672,10 @@ export class RacingEngine {
       playerCanDrive && this.raceManager.isAIActive ? raceUpdate.nearestAiDistance : Infinity,
       playerCanDrive && this.raceManager.isAIActive ? raceUpdate.nearestAiSpeedKmh : 0,
       playerCanDrive && Boolean(this.physics.state.isBoosting),
+      numericGear,
+      playerCanDrive ? this.physics.state.speedKmh : 0,
+      throttleActive,
+      playerCanDrive && this.physics.state.isBraking,
     );
 
     // 9. Lap banner countdown
