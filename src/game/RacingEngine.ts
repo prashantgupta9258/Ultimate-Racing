@@ -89,7 +89,7 @@ export class RacingEngine {
 
   private phase: GamePhase = 'menu';
   private raceMode: RaceMode = 'grand_prix';
-  private controllerMode: ControllerMode = 'classic';
+  private controllerMode: ControllerMode = 'auto_accelerate';
   private savedCustomization: SavedCarCustomization;
   private personalBestLapMs: number | null;
   private isNewPersonalBest = false;

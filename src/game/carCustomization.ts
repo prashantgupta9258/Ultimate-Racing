@@ -262,7 +262,7 @@ export const CONTROLLER_MODE_OPTIONS: ControllerModeOption[] = [
     id: 'motion',
     label: 'Motion Control',
     shortLabel: 'Motion',
-    description: 'Accelerometer or desktop 2D motion pad with roll steer & pitch assist',
+    description: 'Auto gas with left/right motion steering (device motion or desktop mouse)',
   },
   {
     id: 'external_gamepad',
@@ -284,9 +284,25 @@ export const CONTROLLER_MODE_OPTIONS: ControllerModeOption[] = [
   },
 ];
 
-const CONTROLLER_STORAGE_KEY = 'ultimate_racing_controller_mode_v1';
+const CONTROLLER_STORAGE_KEY = 'ultimate_racing_controller_mode_v2';
+
+export function isMobileOrTabletDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const hasTouch =
+    'ontouchstart' in window || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
+  const mobileUa =
+    typeof navigator !== 'undefined' &&
+    /Android|iPhone|iPad|iPod|webOS|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+  return mobileUa || coarsePointer || (hasTouch && window.innerWidth <= 1180) || window.innerWidth <= 900;
+}
+
+export function getDefaultControllerMode(): import('./types').ControllerMode {
+  return isMobileOrTabletDevice() ? 'motion' : 'auto_accelerate';
+}
 
 export function loadControllerMode(): import('./types').ControllerMode {
+  const fallback = getDefaultControllerMode();
   try {
     const raw = window.localStorage.getItem(CONTROLLER_STORAGE_KEY);
     if (
@@ -295,9 +311,9 @@ export function loadControllerMode(): import('./types').ControllerMode {
     ) {
       return raw as import('./types').ControllerMode;
     }
-    return 'classic';
+    return fallback;
   } catch {
-    return 'classic';
+    return fallback;
   }
 }
 

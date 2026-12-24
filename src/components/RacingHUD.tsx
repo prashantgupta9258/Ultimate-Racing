@@ -50,7 +50,7 @@ export function RacingHUD({
   const isPractice = telemetry.raceMode === 'practice';
   const activeControllerLabel =
     CONTROLLER_MODE_OPTIONS.find((c) => c.id === telemetry.controllerMode)?.shortLabel ??
-    'Classic';
+    'Auto Gas';
   const isSensorMode =
     telemetry.controllerMode === 'tilt' ||
     telemetry.controllerMode === 'motion' ||
@@ -429,7 +429,8 @@ export function RacingHUD({
       {/* BOTTOM PERIMETER ROW */}
       {touchButtonsVisible ? (
         <div className="flex items-end justify-center pb-0.5 sm:pb-1">
-          {telemetry.controllerMode !== 'auto_accelerate_tilt' && (
+          {telemetry.controllerMode !== 'auto_accelerate_tilt' &&
+            telemetry.controllerMode !== 'motion' && (
             <div
               className={`bg-[#0b0e14]/86 border rounded-lg px-2.5 py-1.5 sm:px-3.5 sm:py-2 flex items-center gap-2 sm:gap-3 max-w-[calc(100vw-290px)] min-w-[130px] overflow-hidden ${
                 telemetry.isSlowed

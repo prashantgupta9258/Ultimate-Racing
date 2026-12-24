@@ -29,7 +29,7 @@ export class RacingInputController {
 
   private readonly callbacks: InputCallbacks;
   private readonly pressedCodes = new Set<string>();
-  private controllerMode: ControllerMode = 'classic';
+  private controllerMode: ControllerMode = 'auto_accelerate';
 
   private readonly virtualState: VirtualInputState = {
     accelerate: false,
@@ -179,7 +179,8 @@ export class RacingInputController {
     const autoAccelEnabled =
       isDrivingActive &&
       (this.controllerMode === 'auto_accelerate' ||
-        this.controllerMode === 'auto_accelerate_tilt');
+        this.controllerMode === 'auto_accelerate_tilt' ||
+        this.controllerMode === 'motion');
 
     const anyBrake = kbBrake || this.virtualState.brake || gpBrake > 0.08;
     const anyHandbrake = kbHandbrake || this.virtualState.handbrake || gpHandbrake;

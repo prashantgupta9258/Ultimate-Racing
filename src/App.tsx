@@ -11,7 +11,7 @@ import type {
   SavedCarCustomization,
   VirtualInputState,
 } from './game/types';
-import { DEFAULT_CUSTOMIZATION } from './game/carCustomization';
+import { DEFAULT_CUSTOMIZATION, getDefaultControllerMode } from './game/carCustomization';
 import { StartScreen } from './components/StartScreen';
 import { GarageScreen } from './components/GarageScreen';
 import { RaceModeScreen } from './components/RaceModeScreen';
@@ -63,7 +63,7 @@ const INITIAL_TELEMETRY: RaceTelemetry = {
   minimapRacers: [],
   isMuted: false,
   masterVolume: 0.75,
-  controllerMode: 'classic',
+  controllerMode: getDefaultControllerMode(),
   gamepadName: null,
 };
 
