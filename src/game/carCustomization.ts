@@ -250,19 +250,19 @@ export const CONTROLLER_MODE_OPTIONS: ControllerModeOption[] = [
     id: 'auto_accelerate_tilt',
     label: 'Auto Accelerate with Tilt',
     shortLabel: 'Tilt + Auto',
-    description: 'Tilt device to steer with automatic acceleration & brake',
+    description: 'Gyro tilt or desktop mouse tilt with auto gas & brake',
   },
   {
     id: 'tilt',
     label: 'Tilt Control',
     shortLabel: 'Tilt',
-    description: 'Tilt device to steer with manual gas, brake, drift & boost pedals',
+    description: 'Phone/tablet gyro tilt or desktop mouse tilt with manual pedals',
   },
   {
     id: 'motion',
     label: 'Motion Control',
     shortLabel: 'Motion',
-    description: 'Accelerometer motion steering & pitch tilt assist with manual pedals',
+    description: 'Accelerometer or desktop 2D motion pad with roll steer & pitch assist',
   },
   {
     id: 'external_gamepad',

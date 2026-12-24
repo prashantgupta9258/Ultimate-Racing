@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Compass,
   Gamepad2,
+  MousePointer2,
   Move,
   RotateCcw,
   Zap,
@@ -312,6 +313,199 @@ function VirtualJoystickControl({
   );
 }
 
+type SensorSensitivity = 'low' | 'med' | 'high';
+const SENSITIVITY_MULTIPLIER: Record<SensorSensitivity, number> = {
+  low: 0.72,
+  med: 1.0,
+  high: 1.38,
+};
+const SENSITIVITY_ORDER: SensorSensitivity[] = ['low', 'med', 'high'];
+
+/**
+ * Interactive 1D Tilt Horizon slider for desktop mouse/trackpad & touch fallback.
+ * Shows live artificial-horizon bank angle matching steering axis (+1 left, -1 right).
+ */
+function TiltHorizonControl({
+  axis,
+  onSteerAxis,
+  onRelease,
+}: {
+  axis: number;
+  onSteerAxis: (axis: number) => void;
+  onRelease: () => void;
+}) {
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const pointerIdRef = useRef<number | null>(null);
+
+  const updateFromClientX = (clientX: number) => {
+    const el = barRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const norm = Math.max(-1, Math.min(1, ((clientX - rect.left) / rect.width) * 2 - 1));
+    // Left half -> +steer (left), right half -> -steer (right)
+    onSteerAxis(-norm);
+  };
+
+  const bankDeg = -axis * 24;
+  const indicatorPct = 50 - axis * 44;
+
+  return (
+    <div
+      ref={barRef}
+      role="slider"
+      aria-label="Interactive tilt steering bar"
+      aria-valuemin={-100}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(-axis * 100)}
+      tabIndex={0}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        pointerIdRef.current = e.pointerId;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        updateFromClientX(e.clientX);
+      }}
+      onPointerMove={(e) => {
+        if (pointerIdRef.current !== e.pointerId) return;
+        e.preventDefault();
+        updateFromClientX(e.clientX);
+      }}
+      onPointerUp={(e) => {
+        if (pointerIdRef.current !== e.pointerId) return;
+        pointerIdRef.current = null;
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+        onRelease();
+      }}
+      onPointerCancel={() => {
+        pointerIdRef.current = null;
+        onRelease();
+      }}
+      onLostPointerCapture={() => {
+        if (pointerIdRef.current !== null) {
+          pointerIdRef.current = null;
+          onRelease();
+        }
+      }}
+      className="touch-none select-none relative w-28 sm:w-36 h-7 rounded-md bg-white/8 border border-white/14 overflow-hidden cursor-ew-resize flex items-center justify-center"
+    >
+      {/* Center reference ticks */}
+      <div className="absolute left-1/2 top-1 bottom-1 w-px bg-white/35 pointer-events-none" />
+      {/* Rotating horizon line */}
+      <div
+        className="absolute w-16 h-0.5 bg-amber-400/80 rounded-full pointer-events-none transition-transform duration-75"
+        style={{ transform: `rotate(${bankDeg.toFixed(1)}deg)` }}
+      />
+      {/* Active steer marker dot */}
+      <div
+        className="absolute top-1/2 -translate-y-1/2 w-3 h-3 -ml-1.5 rounded-full bg-[#ef4444] border border-white shadow pointer-events-none"
+        style={{ left: `${indicatorPct.toFixed(1)}%` }}
+      />
+    </div>
+  );
+}
+
+/**
+ * Interactive 2D Motion Control Pad (roll steering on X, pitch gas/brake assist on Y)
+ * usable on desktop mouse/trackpad and touch devices alike.
+ */
+function MotionPad2D({
+  steerAxis,
+  pitchAxis,
+  onMotionChange,
+  onRelease,
+}: {
+  steerAxis: number; // +1 left, -1 right
+  pitchAxis: number; // +1 gas (up), -1 brake (down)
+  onMotionChange: (steer: number, pitch: number) => void;
+  onRelease: () => void;
+}) {
+  const padRef = useRef<HTMLDivElement | null>(null);
+  const pointerIdRef = useRef<number | null>(null);
+
+  const updateFromPointer = (clientX: number, clientY: number) => {
+    const el = padRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const nx = Math.max(-1, Math.min(1, ((clientX - rect.left) / rect.width) * 2 - 1));
+    const ny = Math.max(-1, Math.min(1, ((clientY - rect.top) / rect.height) * 2 - 1));
+    onMotionChange(-nx, -ny);
+  };
+
+  const dotLeftPct = 50 - steerAxis * 40;
+  const dotTopPct = 50 - pitchAxis * 40;
+
+  return (
+    <div
+      ref={padRef}
+      role="application"
+      aria-label="2D Motion Control Pad"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        pointerIdRef.current = e.pointerId;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        updateFromPointer(e.clientX, e.clientY);
+      }}
+      onPointerMove={(e) => {
+        if (pointerIdRef.current !== e.pointerId) return;
+        e.preventDefault();
+        updateFromPointer(e.clientX, e.clientY);
+      }}
+      onPointerUp={(e) => {
+        if (pointerIdRef.current !== e.pointerId) return;
+        pointerIdRef.current = null;
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+        onRelease();
+      }}
+      onPointerCancel={() => {
+        pointerIdRef.current = null;
+        onRelease();
+      }}
+      onLostPointerCapture={() => {
+        if (pointerIdRef.current !== null) {
+          pointerIdRef.current = null;
+          onRelease();
+        }
+      }}
+      className="touch-none select-none relative w-[86px] h-[86px] sm:w-[98px] sm:h-[98px] rounded-xl bg-[#0b0e14]/86 border border-white/18 overflow-hidden cursor-move shrink-0"
+    >
+      {/* Crosshair & zone guides */}
+      <div className="absolute inset-x-2 top-1/2 h-px bg-white/14 pointer-events-none" />
+      <div className="absolute inset-y-2 left-1/2 w-px bg-white/14 pointer-events-none" />
+      <div className="absolute top-1 left-1/2 -translate-x-1/2 text-[7px] font-semibold tracking-wider text-emerald-400/80 pointer-events-none">
+        GAS
+      </div>
+      <div className="absolute bottom-1 left-1/2 -translate-x-1/2 text-[7px] font-semibold tracking-wider text-red-400/80 pointer-events-none">
+        BRK
+      </div>
+      <div className="absolute left-1.5 top-1/2 -translate-y-1/2 text-[7px] font-semibold text-slate-400 pointer-events-none">
+        L
+      </div>
+      <div className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[7px] font-semibold text-slate-400 pointer-events-none">
+        R
+      </div>
+      {/* Live motion reticle */}
+      <div
+        className={`absolute w-5 h-5 -ml-2.5 -mt-2.5 rounded-full border-2 border-white shadow-md pointer-events-none transition-colors ${
+          pitchAxis > 0.25
+            ? 'bg-emerald-500'
+            : pitchAxis < -0.25
+              ? 'bg-red-500'
+              : 'bg-sky-500'
+        }`}
+        style={{
+          left: `${dotLeftPct.toFixed(1)}%`,
+          top: `${dotTopPct.toFixed(1)}%`,
+        }}
+      />
+    </div>
+  );
+}
+
 /**
  * Full 9-mode Mobile & Tablet Controller Overlay:
  * 1. Classic
@@ -334,13 +528,25 @@ export function TouchControllerOverlay({
   onOpenControllerPicker,
 }: TouchControllerOverlayProps) {
   const [sensorAxis, setSensorAxis] = useState(0);
+  const [motionPitchAxis, setMotionPitchAxis] = useState(0);
   const [motionPitchLabel, setMotionPitchLabel] = useState<'GAS' | 'BRAKE' | 'NEUTRAL'>('NEUTRAL');
   const [sensorAvailable, setSensorAvailable] = useState(false);
   const [needsSensorPermission, setNeedsSensorPermission] = useState(false);
+  const [sensitivity, setSensitivity] = useState<SensorSensitivity>('med');
+  const [mouseDriveEnabled, setMouseDriveEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return !(window.matchMedia?.('(pointer: coarse)').matches ?? false);
+  });
 
   // Manual touch pedal tracking so motion pitch assist never overrides explicit touch input
   const manualGasRef = useRef(false);
   const manualBrakeRef = useRef(false);
+  const sensitivityRef = useRef<number>(SENSITIVITY_MULTIPLIER.med);
+  const padActiveRef = useRef(false);
+
+  useEffect(() => {
+    sensitivityRef.current = SENSITIVITY_MULTIPLIER[sensitivity];
+  }, [sensitivity]);
 
   // Calibration & smoothing refs
   const neutralTiltRef = useRef<number | null>(null);
@@ -350,6 +556,8 @@ export function TouchControllerOverlay({
   const lastRawMotionRef = useRef<{ roll: number; pitch: number }>({ roll: 0, pitch: 0 });
   const smoothedRollRef = useRef(0);
   const smoothedPitchRef = useRef(0);
+  const mouseNeutralRef = useRef<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
+  const lastMouseNormRef = useRef<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
 
   const isOrientationMode =
     controllerMode === 'auto_accelerate_tilt' || controllerMode === 'tilt';
@@ -359,13 +567,17 @@ export function TouchControllerOverlay({
   useEffect(() => {
     manualGasRef.current = false;
     manualBrakeRef.current = false;
+    padActiveRef.current = false;
     setSensorAvailable(false);
     setNeedsSensorPermission(false);
     setSensorAxis(0);
+    setMotionPitchAxis(0);
     setMotionPitchLabel('NEUTRAL');
     neutralTiltRef.current = null;
     neutralMotionXRef.current = null;
     neutralMotionZRef.current = null;
+    mouseNeutralRef.current = { x: 0.5, y: 0.5 };
+    lastMouseNormRef.current = { x: 0.5, y: 0.5 };
     smoothedRollRef.current = 0;
     smoothedPitchRef.current = 0;
     onClearInput();
@@ -374,7 +586,7 @@ export function TouchControllerOverlay({
     };
   }, [controllerMode, onClearInput]);
 
-  // DeviceOrientation listener for Tilt Control & Auto Accelerate with Tilt
+  // DeviceOrientation listener for Tilt Control & Auto Accelerate with Tilt (Mobile & Tablet)
   useEffect(() => {
     if (!isOrientationMode) return undefined;
 
@@ -414,7 +626,7 @@ export function TouchControllerOverlay({
       const maxTiltDeg = 26.0;
       let axis = 0;
       if (Math.abs(relative) > deadzone) {
-        const scaled = (Math.abs(relative) - deadzone) / (maxTiltDeg - deadzone);
+        const scaled = ((Math.abs(relative) - deadzone) / (maxTiltDeg - deadzone)) * sensitivityRef.current;
         axis = -Math.sign(relative) * Math.min(1, scaled);
       }
 
@@ -431,7 +643,7 @@ export function TouchControllerOverlay({
     };
   }, [isOrientationMode, onVirtualInput]);
 
-  // DeviceMotion accelerometer listener for Motion Control (roll steering + gentle pitch throttle/brake assist)
+  // DeviceMotion accelerometer listener for Motion Control (Mobile & Tablet)
   useEffect(() => {
     if (!isMotionMode) return undefined;
 
@@ -455,7 +667,6 @@ export function TouchControllerOverlay({
       setNeedsSensorPermission(false);
 
       const angle = window.screen?.orientation?.angle ?? 0;
-      // Map gravity vector into natural landscape steering (roll) and forward/back tilt (pitch)
       let roll = gy;
       let pitch = gz;
       if (angle === 90) {
@@ -480,14 +691,12 @@ export function TouchControllerOverlay({
         neutralMotionZRef.current = pitch;
       }
 
-      // Low-pass filter for buttery stable motion control
       const relRoll = roll - neutralMotionXRef.current;
       const rollDead = 0.55;
       const rollMax = 4.6;
       let steer = 0;
       if (Math.abs(relRoll) > rollDead) {
-        const scaled = (Math.abs(relRoll) - rollDead) / (rollMax - rollDead);
-        // Tilting right yields negative steerAxis (right), tilting left yields positive (left)
+        const scaled = ((Math.abs(relRoll) - rollDead) / (rollMax - rollDead)) * sensitivityRef.current;
         steer = -Math.sign(relRoll) * Math.min(1, scaled);
       }
       smoothedRollRef.current = smoothedRollRef.current * 0.7 + steer * 0.3;
@@ -497,6 +706,8 @@ export function TouchControllerOverlay({
 
       const pitchGas = smoothedPitchRef.current < -1.8;
       const pitchBrake = smoothedPitchRef.current > 2.2;
+      const normPitch = Math.max(-1, Math.min(1, -smoothedPitchRef.current / 3.8));
+      setMotionPitchAxis(normPitch);
       setMotionPitchLabel(pitchGas ? 'GAS' : pitchBrake ? 'BRAKE' : 'NEUTRAL');
       setSensorAxis(smoothedRollRef.current);
 
@@ -515,6 +726,80 @@ export function TouchControllerOverlay({
       onVirtualInput({ steerAxis: 0, accelerate: false, brake: false });
     };
   }, [isMotionMode, onVirtualInput]);
+
+  // Desktop / Fallback Mouse Tilt & Mouse Motion listener (works when no hardware sensor is active)
+  useEffect(() => {
+    if ((!isOrientationMode && !isMotionMode) || sensorAvailable || !mouseDriveEnabled) {
+      return undefined;
+    }
+
+    const handlePointerMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || padActiveRef.current) return;
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest('button')) return;
+
+      const vw = Math.max(1, window.innerWidth);
+      const vh = Math.max(1, window.innerHeight);
+      const nx = e.clientX / vw;
+      const ny = e.clientY / vh;
+      lastMouseNormRef.current = { x: nx, y: ny };
+
+      const dx = (nx - mouseNeutralRef.current.x) * 2.0; // -1..+1
+      const deadX = 0.08;
+      let steer = 0;
+      if (Math.abs(dx) > deadX) {
+        const scaled = ((Math.abs(dx) - deadX) / (0.65 - deadX)) * sensitivityRef.current;
+        steer = -Math.sign(dx) * Math.min(1, scaled);
+      }
+      smoothedRollRef.current = smoothedRollRef.current * 0.45 + steer * 0.55;
+      setSensorAxis(smoothedRollRef.current);
+
+      if (isMotionMode) {
+        const dy = (mouseNeutralRef.current.y - ny) * 2.0; // +1 up (gas), -1 down (brake)
+        const deadY = 0.22;
+        let pitchNorm = 0;
+        if (Math.abs(dy) > deadY) {
+          const scaledY = ((Math.abs(dy) - deadY) / (0.65 - deadY)) * sensitivityRef.current;
+          pitchNorm = Math.sign(dy) * Math.min(1, scaledY);
+        }
+        smoothedPitchRef.current = smoothedPitchRef.current * 0.45 + pitchNorm * 0.55;
+        const pGas = smoothedPitchRef.current > 0.25;
+        const pBrake = smoothedPitchRef.current < -0.25;
+        setMotionPitchAxis(smoothedPitchRef.current);
+        setMotionPitchLabel(pGas ? 'GAS' : pBrake ? 'BRAKE' : 'NEUTRAL');
+        onVirtualInput({
+          steerAxis: smoothedRollRef.current,
+          accelerate: manualGasRef.current || pGas,
+          brake: manualBrakeRef.current || pBrake,
+        });
+      } else {
+        onVirtualInput({ steerAxis: smoothedRollRef.current });
+      }
+    };
+
+    const resetMouseNeutral = () => {
+      if (padActiveRef.current) return;
+      smoothedRollRef.current = 0;
+      smoothedPitchRef.current = 0;
+      setSensorAxis(0);
+      setMotionPitchAxis(0);
+      setMotionPitchLabel('NEUTRAL');
+      onVirtualInput({
+        steerAxis: 0,
+        accelerate: manualGasRef.current,
+        brake: manualBrakeRef.current,
+      });
+    };
+
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    document.addEventListener('pointerleave', resetMouseNeutral);
+    window.addEventListener('blur', resetMouseNeutral);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      document.removeEventListener('pointerleave', resetMouseNeutral);
+      window.removeEventListener('blur', resetMouseNeutral);
+    };
+  }, [isOrientationMode, isMotionMode, sensorAvailable, mouseDriveEnabled, onVirtualInput]);
 
   const handleRequestSensorPermission = async () => {
     try {
@@ -544,21 +829,84 @@ export function TouchControllerOverlay({
   };
 
   const handleRecenter = () => {
+    mouseNeutralRef.current = sensorAvailable
+      ? { x: 0.5, y: 0.5 }
+      : { ...lastMouseNormRef.current };
+    smoothedRollRef.current = 0;
+    smoothedPitchRef.current = 0;
+    setSensorAxis(0);
+    setMotionPitchAxis(0);
+    setMotionPitchLabel('NEUTRAL');
+
     if (isMotionMode) {
       neutralMotionXRef.current = lastRawMotionRef.current.roll;
       neutralMotionZRef.current = lastRawMotionRef.current.pitch;
-      smoothedRollRef.current = 0;
-      smoothedPitchRef.current = 0;
-      setSensorAxis(0);
-      setMotionPitchLabel('NEUTRAL');
       onVirtualInput({ steerAxis: 0, accelerate: manualGasRef.current, brake: manualBrakeRef.current });
     } else {
       neutralTiltRef.current = lastRawTiltRef.current;
-      smoothedRollRef.current = 0;
-      setSensorAxis(0);
       onVirtualInput({ steerAxis: 0 });
     }
   };
+
+  const handleCycleSensitivity = () => {
+    setSensitivity((prev) => {
+      const idx = SENSITIVITY_ORDER.indexOf(prev);
+      return SENSITIVITY_ORDER[(idx + 1) % SENSITIVITY_ORDER.length];
+    });
+  };
+
+  const handleInteractiveTilt = useCallback(
+    (axis: number) => {
+      padActiveRef.current = true;
+      const scaled = Math.max(-1, Math.min(1, axis * sensitivityRef.current));
+      smoothedRollRef.current = scaled;
+      setSensorAxis(scaled);
+      onVirtualInput({ steerAxis: scaled });
+    },
+    [onVirtualInput],
+  );
+
+  const handleReleaseInteractiveTilt = useCallback(() => {
+    padActiveRef.current = false;
+    smoothedRollRef.current = 0;
+    setSensorAxis(0);
+    onVirtualInput({ steerAxis: 0 });
+  }, [onVirtualInput]);
+
+  const handleInteractiveMotion = useCallback(
+    (steer: number, pitch: number) => {
+      padActiveRef.current = true;
+      const s = Math.max(-1, Math.min(1, steer * sensitivityRef.current));
+      const p = Math.max(-1, Math.min(1, pitch * sensitivityRef.current));
+      smoothedRollRef.current = s;
+      smoothedPitchRef.current = p;
+      const pGas = p > 0.25;
+      const pBrake = p < -0.25;
+      setSensorAxis(s);
+      setMotionPitchAxis(p);
+      setMotionPitchLabel(pGas ? 'GAS' : pBrake ? 'BRAKE' : 'NEUTRAL');
+      onVirtualInput({
+        steerAxis: s,
+        accelerate: manualGasRef.current || pGas,
+        brake: manualBrakeRef.current || pBrake,
+      });
+    },
+    [onVirtualInput],
+  );
+
+  const handleReleaseInteractiveMotion = useCallback(() => {
+    padActiveRef.current = false;
+    smoothedRollRef.current = 0;
+    smoothedPitchRef.current = 0;
+    setSensorAxis(0);
+    setMotionPitchAxis(0);
+    setMotionPitchLabel('NEUTRAL');
+    onVirtualInput({
+      steerAxis: 0,
+      accelerate: manualGasRef.current,
+      brake: manualBrakeRef.current,
+    });
+  }, [onVirtualInput]);
 
   const setLeft = useCallback((left: boolean) => onVirtualInput({ left }), [onVirtualInput]);
   const setRight = useCallback((right: boolean) => onVirtualInput({ right }), [onVirtualInput]);
@@ -721,75 +1069,121 @@ export function TouchControllerOverlay({
     );
   }
 
-  // Tilt Control (Manual Pedals) & Motion Control (Accelerometer + Pitch Assist + Manual Pedals)
+  // Tilt Control (Mobile/Tablet Gyro + Desktop Mouse/Horizon Bar + Manual Pedals)
+  // & Motion Control (Mobile/Tablet Accelerometer + Desktop Mouse/2D Motion Pad + Manual Pedals)
   if (controllerMode === 'tilt' || controllerMode === 'motion') {
-    const indicatorPct = 50 - sensorAxis * 45;
+    const sensLabel = sensitivity.toUpperCase();
     const badgeLabel =
       controllerMode === 'motion'
         ? motionPitchLabel === 'GAS'
-          ? 'MOTION · PITCH GAS'
+          ? 'MOTION · GAS'
           : motionPitchLabel === 'BRAKE'
-            ? 'MOTION · PITCH BRAKE'
-            : 'MOTION STEER'
-        : 'TILT STEER';
+            ? 'MOTION · BRAKE'
+            : sensorAvailable
+              ? 'MOTION STEER'
+              : 'MOTION PAD'
+        : sensorAvailable
+          ? 'TILT STEER'
+          : 'TILT BAR';
 
     return (
-      <div className="pointer-events-none fixed inset-x-0 safe-touch-bottom z-15 flex items-end justify-between gap-2">
-        {/* Left: Recenter/Permission + Fallback arrows when sensor unavailable */}
-        <div className="pointer-events-auto flex flex-col items-start gap-1.5">
+      <div className="pointer-events-none fixed inset-x-0 safe-touch-bottom z-15 flex items-end justify-between gap-2 max-w-full overflow-hidden">
+        {/* Left: Permission, Sensor/Desktop Controls, Sensitivity & Recenter */}
+        <div className="pointer-events-auto flex flex-col items-start gap-1.5 min-w-0 max-w-[52%]">
           {needsSensorPermission && (
             <button
               type="button"
               onClick={handleRequestSensorPermission}
-              className="px-2.5 py-1.5 bg-[#dc2626] hover:bg-[#ef4444] text-white text-[10px] font-display font-bold tracking-wider rounded-lg cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1 bg-[#dc2626] hover:bg-[#ef4444] text-white text-[10px] font-display font-bold tracking-wider rounded-lg cursor-pointer whitespace-nowrap"
             >
               {controllerMode === 'motion' ? 'ENABLE MOTION' : 'ENABLE TILT'}
             </button>
           )}
-          <div className="bg-[#0b0e14]/86 border border-white/15 rounded-lg px-2.5 py-1.5 flex items-center gap-2">
+
+          {/* Compact Utility Strip */}
+          <div className="bg-[#0b0e14]/88 border border-white/15 rounded-lg px-2 py-1 flex items-center gap-1.5 max-w-full">
             {controllerMode === 'motion' ? (
               <Move className="w-3.5 h-3.5 text-sky-400 shrink-0" />
             ) : (
               <Compass className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             )}
-            <div className="flex flex-col items-center">
-              <div className="text-[9px] font-semibold tracking-wider text-slate-200 whitespace-nowrap">
-                {badgeLabel}
-              </div>
-              <div className="relative w-20 sm:w-28 h-1.5 bg-white/12 rounded-full mt-1 overflow-hidden">
-                <div className="absolute left-1/2 top-0 bottom-0 w-px bg-white/40" />
-                <div
-                  className="absolute top-0 bottom-0 w-2.5 -ml-1.25 rounded-full bg-[#ef4444]"
-                  style={{ left: `${indicatorPct.toFixed(1)}%` }}
-                />
-              </div>
-            </div>
+            <span className="text-[9px] font-semibold tracking-wider text-slate-200 whitespace-nowrap">
+              {badgeLabel}
+            </span>
+            {!sensorAvailable && (
+              <button
+                type="button"
+                onClick={() => setMouseDriveEnabled((prev) => !prev)}
+                title="Toggle desktop mouse steering"
+                className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8.5px] font-bold tracking-wider cursor-pointer whitespace-nowrap ${
+                  mouseDriveEnabled
+                    ? 'bg-sky-500/25 text-sky-300 border border-sky-400/40'
+                    : 'bg-white/8 text-slate-400 border border-white/10'
+                }`}
+              >
+                <MousePointer2 className="w-2.5 h-2.5" />
+                <span>{mouseDriveEnabled ? 'MOUSE' : 'OFF'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleCycleSensitivity}
+              title="Cycle tilt/motion sensitivity"
+              className="px-1.5 py-0.5 rounded bg-white/8 hover:bg-white/14 text-[8.5px] font-telemetry font-bold text-amber-300 cursor-pointer whitespace-nowrap"
+            >
+              {sensLabel}
+            </button>
             <button
               type="button"
               onClick={handleRecenter}
-              title="Recenter neutral sensor position"
-              aria-label="Recenter neutral sensor position"
-              className="p-1.5 text-slate-200 hover:text-white bg-white/10 rounded-md cursor-pointer shrink-0"
+              title="Recenter neutral position"
+              aria-label="Recenter neutral position"
+              className="p-1 text-slate-200 hover:text-white bg-white/10 rounded-md cursor-pointer shrink-0"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-3 h-3" />
             </button>
           </div>
-          {!sensorAvailable && steerButtons}
+
+          {/* Interactive 2D Motion Pad or Tilt Horizon Bar */}
+          {controllerMode === 'motion' ? (
+            <div className="flex items-end gap-1.5">
+              <MotionPad2D
+                steerAxis={sensorAxis}
+                pitchAxis={motionPitchAxis}
+                onMotionChange={handleInteractiveMotion}
+                onRelease={handleReleaseInteractiveMotion}
+              />
+              {!sensorAvailable && (
+                <div className="hidden sm:flex">{steerButtons}</div>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-col items-start gap-1.5">
+              <div className="bg-[#0b0e14]/84 border border-white/14 rounded-lg p-1">
+                <TiltHorizonControl
+                  axis={sensorAxis}
+                  onSteerAxis={handleInteractiveTilt}
+                  onRelease={handleReleaseInteractiveTilt}
+                />
+              </div>
+              {!sensorAvailable && steerButtons}
+            </div>
+          )}
         </div>
 
         {/* Right: Manual Gas / Brake / Drift / Boost pedals */}
-        <div className="pointer-events-auto">{pedalCluster('right')}</div>
+        <div className="pointer-events-auto max-w-[46%] shrink-0">{pedalCluster('right')}</div>
       </div>
     );
   }
 
-  // Auto Accelerate with Tilt
+  // Auto Accelerate with Tilt (Mobile/Tablet Gyro + Desktop Mouse/Horizon Bar)
   if (controllerMode === 'auto_accelerate_tilt') {
-    const indicatorPct = 50 - sensorAxis * 45;
+    const sensLabel = sensitivity.toUpperCase();
     return (
-      <div className="pointer-events-none fixed inset-x-0 safe-touch-bottom z-15 flex items-end justify-between gap-2">
-        <div className="pointer-events-auto flex flex-col items-start gap-1.5">
-          <div className="flex items-center gap-1.5">
+      <div className="pointer-events-none fixed inset-x-0 safe-touch-bottom z-15 flex items-end justify-between gap-2 max-w-full overflow-hidden">
+        <div className="pointer-events-auto flex flex-col items-start gap-1.5 min-w-0 max-w-[34%]">
+          <div className="flex items-center gap-1.5 flex-wrap">
             {boostButton()}
             <HoldButton
               label="DRIFT"
@@ -811,50 +1205,70 @@ export function TouchControllerOverlay({
           )}
         </div>
 
-        <div className="pointer-events-auto flex flex-col items-center gap-1 mb-0.5 min-w-0">
+        <div className="pointer-events-auto flex flex-col items-center gap-1 mb-0.5 min-w-0 max-w-[36%]">
           {needsSensorPermission && (
             <button
               type="button"
               onClick={handleRequestSensorPermission}
-              className="px-3 py-1 bg-[#dc2626] hover:bg-[#ef4444] text-white text-[10px] font-display font-bold tracking-wider rounded-lg cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1 bg-[#dc2626] hover:bg-[#ef4444] text-white text-[9px] sm:text-[10px] font-display font-bold tracking-wider rounded-lg cursor-pointer whitespace-nowrap"
             >
-              ENABLE TILT SENSOR
+              ENABLE TILT
             </button>
           )}
-          <div className="bg-[#0b0e14]/86 border border-white/15 rounded-lg px-2.5 py-1.5 flex items-center gap-2">
-            <Compass className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <div className="flex flex-col items-center">
-              <div className="text-[9px] font-semibold tracking-wider text-emerald-400 whitespace-nowrap">
-                AUTO GAS · TILT
-              </div>
-              <div className="relative w-20 sm:w-28 h-1.5 bg-white/12 rounded-full mt-1 overflow-hidden">
-                <div className="absolute left-1/2 top-0 bottom-0 w-px bg-white/40" />
-                <div
-                  className="absolute top-0 bottom-0 w-2.5 -ml-1.25 rounded-full bg-[#ef4444]"
-                  style={{ left: `${indicatorPct.toFixed(1)}%` }}
-                />
-              </div>
+          <div className="bg-[#0b0e14]/88 border border-white/15 rounded-lg px-2 py-1.5 flex flex-col items-center gap-1 max-w-full">
+            <div className="flex items-center gap-1.5">
+              <Compass className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="text-[8.5px] sm:text-[9px] font-semibold tracking-wider text-emerald-400 whitespace-nowrap">
+                AUTO · TILT
+              </span>
+              {!sensorAvailable && (
+                <button
+                  type="button"
+                  onClick={() => setMouseDriveEnabled((prev) => !prev)}
+                  title="Toggle desktop mouse steering"
+                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8px] font-bold cursor-pointer whitespace-nowrap ${
+                    mouseDriveEnabled
+                      ? 'bg-sky-500/25 text-sky-300 border border-sky-400/40'
+                      : 'bg-white/8 text-slate-400 border border-white/10'
+                  }`}
+                >
+                  <MousePointer2 className="w-2.5 h-2.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleCycleSensitivity}
+                title="Cycle tilt sensitivity"
+                className="px-1 py-0.5 rounded bg-white/8 text-[8px] font-telemetry font-bold text-amber-300 cursor-pointer"
+              >
+                {sensLabel}
+              </button>
+              <button
+                type="button"
+                onClick={handleRecenter}
+                title="Recenter neutral tilt angle"
+                aria-label="Recenter neutral tilt angle"
+                className="p-0.5 text-slate-300 hover:text-white bg-white/8 rounded cursor-pointer shrink-0"
+              >
+                <RotateCcw className="w-3 h-3" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={handleRecenter}
-              title="Recenter neutral tilt angle"
-              aria-label="Recenter neutral tilt angle"
-              className="p-1 text-slate-300 hover:text-white bg-white/8 rounded-md cursor-pointer shrink-0"
-            >
-              <RotateCcw className="w-3 h-3" />
-            </button>
+            <TiltHorizonControl
+              axis={sensorAxis}
+              onSteerAxis={handleInteractiveTilt}
+              onRelease={handleReleaseInteractiveTilt}
+            />
           </div>
         </div>
 
-        <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+        <div className="pointer-events-auto flex flex-col items-end gap-1.5 min-w-0 max-w-[30%] shrink-0">
           <HoldButton
             label="BRAKE"
             subLabel="REV"
             onChange={setBrake}
             baseClass="bg-[#0b0e14]/84 border-red-400/45 text-red-300"
             activeClass="bg-[#dc2626] border-red-200 text-white"
-            className="tc-brake-btn text-[11px]"
+            className="tc-brake-btn text-[10px] sm:text-[11px]"
           />
           {!sensorAvailable && (
             <HoldButton

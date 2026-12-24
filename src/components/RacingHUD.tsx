@@ -51,9 +51,13 @@ export function RacingHUD({
   const activeControllerLabel =
     CONTROLLER_MODE_OPTIONS.find((c) => c.id === telemetry.controllerMode)?.shortLabel ??
     'Classic';
+  const isSensorMode =
+    telemetry.controllerMode === 'tilt' ||
+    telemetry.controllerMode === 'motion' ||
+    telemetry.controllerMode === 'auto_accelerate_tilt';
   const renderTouchOverlay =
     telemetry.phase === 'playing' &&
-    (showTouchControls || telemetry.controllerMode === 'external_gamepad');
+    (showTouchControls || telemetry.controllerMode === 'external_gamepad' || isSensorMode);
   const touchButtonsVisible =
     renderTouchOverlay && telemetry.controllerMode !== 'external_gamepad';
 

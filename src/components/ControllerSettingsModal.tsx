@@ -97,7 +97,7 @@ export function ControllerSettingsModal({
               )}
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-3 gap-1.5 sm:gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 sm:gap-2">
               {CONTROLLER_MODE_OPTIONS.map((opt) => {
                 const isSelected = controllerMode === opt.id;
                 return (
