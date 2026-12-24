@@ -934,7 +934,7 @@ export function TouchControllerOverlay({
       <div className="pointer-events-none fixed inset-x-0 safe-touch-bottom z-15 flex items-end justify-between gap-2 max-w-full overflow-hidden">
         <div className="pointer-events-auto flex flex-col items-start gap-1.5 min-w-0 max-w-[34%]">
           <div className="flex items-center gap-1.5 flex-wrap">
-            {boostButton()}
+            {!isMotion && boostButton()}
             <HoldButton
               label="DRIFT"
               onChange={setDrift}
@@ -955,7 +955,7 @@ export function TouchControllerOverlay({
           )}
         </div>
 
-        <div className="pointer-events-auto flex flex-col items-center gap-1 mb-0.5 min-w-0 max-w-[36%]">
+        <div className="pointer-events-auto flex flex-col items-center gap-1 mb-0.5 min-w-0 max-w-[40%]">
           {needsSensorPermission && (
             <button
               type="button"
@@ -1007,15 +1007,18 @@ export function TouchControllerOverlay({
                 <RotateCcw className="w-3 h-3" />
               </button>
             </div>
-            <TiltHorizonControl
-              axis={sensorAxis}
-              onSteerAxis={handleInteractiveTilt}
-              onRelease={handleReleaseInteractiveTilt}
-            />
+            {!isMotion && (
+              <TiltHorizonControl
+                axis={sensorAxis}
+                onSteerAxis={handleInteractiveTilt}
+                onRelease={handleReleaseInteractiveTilt}
+              />
+            )}
           </div>
         </div>
 
-        <div className="pointer-events-auto flex flex-col items-end gap-1.5 min-w-0 max-w-[30%] shrink-0">
+        <div className="pointer-events-auto flex flex-col items-end gap-1.5 min-w-0 max-w-[38%] shrink-0">
+          {isMotion && boostButton()}
           <HoldButton
             label="BRAKE"
             subLabel="REV"
