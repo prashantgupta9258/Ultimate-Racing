@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { RaceTrack } from './track';
 import {
   createBannerTexture,
+  createCloudPuffTexture,
   createGrandstandTexture,
   createGrassTexture,
   createPitBuildingTexture,
@@ -32,6 +33,7 @@ export class RacingEnvironment {
     this.group.name = 'RacingEnvironmentGroup';
 
     this.buildSkyDome();
+    this.buildCloudCanopy();
     this.buildTerrainAndLake(maxAnisotropy);
     this.buildDistantAlpinePeaks();
     this.buildCircuitBuildings(maxAnisotropy);
@@ -111,6 +113,52 @@ export class RacingEnvironment {
     this.disposableMaterials.push(skyMat);
   }
 
+  /**
+   * Lightweight high-altitude cloud canopy rendered in a single InstancedMesh draw call.
+   */
+  private buildCloudCanopy(): void {
+    const cloudTex = createCloudPuffTexture();
+    const cloudGeo = new THREE.PlaneGeometry(1, 1);
+    cloudGeo.rotateX(Math.PI / 2);
+    const cloudMat = new THREE.MeshBasicMaterial({
+      map: cloudTex,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+
+    const count = 28;
+    const cloudInst = new THREE.InstancedMesh(cloudGeo, cloudMat, count);
+    const rand = createRng(51923);
+    const dummy = new THREE.Object3D();
+
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2 + (rand() - 0.5) * 0.25;
+      const dist = 420 + rand() * 1450;
+      const cx = 360 + Math.cos(angle) * dist;
+      const cz = 215 + Math.sin(angle) * dist;
+      const cy = 295 + rand() * 115;
+      const scaleW = 260 + rand() * 340;
+      const scaleL = 170 + rand() * 240;
+
+      dummy.position.set(cx, cy, cz);
+      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+      dummy.scale.set(scaleW, 1, scaleL);
+      dummy.updateMatrix();
+      cloudInst.setMatrixAt(i, dummy.matrix);
+    }
+
+    cloudInst.instanceMatrix.needsUpdate = true;
+    cloudInst.computeBoundingSphere();
+    this.group.add(cloudInst);
+
+    this.disposableTextures.push(cloudTex);
+    this.disposableGeometries.push(cloudGeo);
+    this.disposableMaterials.push(cloudMat);
+  }
+
   private buildTerrainAndLake(maxAnisotropy: number): void {
     const grassTex = createGrassTexture(maxAnisotropy);
     grassTex.repeat.set(96, 96);
@@ -123,8 +171,7 @@ export class RacingEnvironment {
     terrainGeo.rotateX(-Math.PI / 2);
 
     const pos = terrainGeo.attributes.position;
-    const colors = new Float32Array(pos.count * 3);
-    const color = new THREE.Color();
+    const heights = new Float32Array(pos.count);
     const centerX = 360;
     const centerZ = 215;
 
@@ -132,36 +179,61 @@ export class RacingEnvironment {
       const wx = pos.getX(i) + centerX;
       const wz = pos.getZ(i) + centerZ;
       const wy = this.groundHeightAt(wx, wz);
+      heights[i] = wy;
 
       // Sink flat roadbed slightly (-0.36m) below the asphalt & shoulder ribbons so terrain never pokes through
       const finalY = wy <= 0.02 ? wy - 0.36 : wy - 0.14;
       pos.setXYZ(i, wx, finalY, wz);
+    }
+
+    // Compute normals BEFORE vertex coloring so steep faces receive realistic granite/slate rock shading
+    terrainGeo.computeVertexNormals();
+    const norm = terrainGeo.attributes.normal;
+    const colors = new Float32Array(pos.count * 3);
+    const color = new THREE.Color();
+    const rockColor = new THREE.Color();
+
+    for (let i = 0; i < pos.count; i++) {
+      const wy = heights[i];
+      const slope = 1.0 - Math.max(0, norm.getY(i));
 
       if (wy < -1.2) {
         color.setRGB(0.68, 0.64, 0.52); // sandy lakebed/shore
-      } else if (wy < 42) {
-        const t = Math.max(0, wy) / 42;
+      } else if (wy < 40) {
+        const t = Math.max(0, wy) / 40;
         color.setRGB(
-          THREE.MathUtils.lerp(0.88, 0.74, t),
-          THREE.MathUtils.lerp(0.98, 0.85, t),
-          THREE.MathUtils.lerp(0.76, 0.62, t),
-        );
-      } else if (wy < 120) {
-        const t = (wy - 42) / 78;
+          THREE.MathUtils.lerp(0.86, 0.72, t),
+          THREE.MathUtils.lerp(0.98, 0.84, t),
+          THREE.MathUtils.lerp(0.74, 0.58, t),
+        ); // lush emerald-olive valley
+      } else if (wy < 115) {
+        const t = (wy - 40) / 75;
         color.setRGB(
-          THREE.MathUtils.lerp(0.74, 0.62, t),
-          THREE.MathUtils.lerp(0.85, 0.63, t),
-          THREE.MathUtils.lerp(0.62, 0.59, t),
-        );
-      } else if (wy < 210) {
-        const t = (wy - 120) / 90;
+          THREE.MathUtils.lerp(0.72, 0.66, t),
+          THREE.MathUtils.lerp(0.84, 0.64, t),
+          THREE.MathUtils.lerp(0.58, 0.5, t),
+        ); // golden-brown alpine turf
+      } else if (wy < 165) {
+        const t = (wy - 115) / 50;
         color.setRGB(
-          THREE.MathUtils.lerp(0.62, 0.72, t),
-          THREE.MathUtils.lerp(0.63, 0.74, t),
-          THREE.MathUtils.lerp(0.59, 0.78, t),
-        );
+          THREE.MathUtils.lerp(0.66, 0.56, t),
+          THREE.MathUtils.lerp(0.64, 0.58, t),
+          THREE.MathUtils.lerp(0.5, 0.62, t),
+        ); // high-altitude scree & slate
       } else {
-        color.setRGB(0.9, 0.93, 0.97); // sunlit snow-capped alpine ridges
+        const snowT = THREE.MathUtils.smoothstep(wy, 165, 225);
+        color.setRGB(
+          THREE.MathUtils.lerp(0.56, 0.9, snowT),
+          THREE.MathUtils.lerp(0.58, 0.94, snowT),
+          THREE.MathUtils.lerp(0.62, 0.99, snowT),
+        ); // crisp snow caps with subtle cool blue shadow tint
+      }
+
+      // Blend steep cliffs into weathered granite/slate rock even at lower elevations
+      if (slope > 0.14 && wy > 1.0) {
+        const rockBlend = THREE.MathUtils.smoothstep(slope, 0.14, 0.34);
+        rockColor.setRGB(0.46, 0.48, 0.52);
+        color.lerp(rockColor, rockBlend * (wy > 175 ? 0.55 : 0.88));
       }
 
       colors[i * 3] = color.r;
@@ -170,7 +242,6 @@ export class RacingEnvironment {
     }
 
     terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    terrainGeo.computeVertexNormals();
 
     const terrainMat = new THREE.MeshStandardMaterial({
       map: grassTex,
@@ -179,62 +250,146 @@ export class RacingEnvironment {
       metalness: 0.02,
     });
     const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
-    // Player car shadow only falls on road/curbs/shoulders — skipping shadow sampling on 56k terrain tris saves ~2.5ms/frame!
+    // Player car shadow only falls on road/curbs/shoulders — skipping shadow sampling on terrain saves frame time
     terrainMesh.receiveShadow = false;
     this.group.add(terrainMesh);
     this.disposableGeometries.push(terrainGeo);
     this.disposableMaterials.push(terrainMat);
 
-    // Scenic alpine valley lake nestled inside the open interior basin
-    const lakeGeo = new THREE.CircleGeometry(210, 28);
+    // Scenic deep alpine teal-blue valley lake nestled inside the open interior basin
+    const lakeGeo = new THREE.CircleGeometry(210, 32);
     lakeGeo.rotateX(-Math.PI / 2);
     lakeGeo.scale(0.9, 1, 1.0);
     const lakeMat = new THREE.MeshStandardMaterial({
-      color: 0x1a75b5,
-      roughness: 0.12,
-      metalness: 0.45,
-      envMapIntensity: 1.4,
+      color: 0x115f8f,
+      roughness: 0.1,
+      metalness: 0.5,
+      envMapIntensity: 1.6,
     });
     const lakeMesh = new THREE.Mesh(lakeGeo, lakeMat);
     lakeMesh.position.set(430, -3.2, 210);
     this.group.add(lakeMesh);
     this.disposableGeometries.push(lakeGeo);
     this.disposableMaterials.push(lakeMat);
+
+    // Shoreline granite stones around outer lake perimeter (strictly distToTrack > 128m)
+    const shoreRng = createRng(33019);
+    const shoreRocks: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; rotY: number }> = [];
+    for (let i = 0; i < 40; i++) {
+      const a = (i / 40) * Math.PI * 2 + (shoreRng() - 0.5) * 0.12;
+      const rx = 430 + Math.cos(a) * (174 + shoreRng() * 24);
+      const rz = 210 + Math.sin(a) * (190 + shoreRng() * 26);
+      if (this.track.getDistanceToCenterline(rx, rz) <= 128) continue;
+      const ry = this.groundHeightAt(rx, rz);
+      if (ry < -4.5 || ry > 1.5) continue;
+      shoreRocks.push({
+        x: rx,
+        y: ry,
+        z: rz,
+        sx: 2.8 + shoreRng() * 5.2,
+        sy: 1.4 + shoreRng() * 2.6,
+        sz: 2.8 + shoreRng() * 4.8,
+        rotY: shoreRng() * Math.PI * 2,
+      });
+    }
+    if (shoreRocks.length > 0) {
+      const shoreGeo = new THREE.DodecahedronGeometry(1.0, 0);
+      const shoreMat = new THREE.MeshStandardMaterial({
+        color: 0x868c92,
+        roughness: 0.88,
+        metalness: 0.04,
+        flatShading: true,
+      });
+      const shoreInst = new THREE.InstancedMesh(shoreGeo, shoreMat, shoreRocks.length);
+      const dummy = new THREE.Object3D();
+      const tint = new THREE.Color();
+      for (let i = 0; i < shoreRocks.length; i++) {
+        const r = shoreRocks[i];
+        dummy.position.set(r.x, r.y + r.sy * 0.18, r.z);
+        dummy.rotation.set(shoreRng() * 0.35, r.rotY, shoreRng() * 0.35);
+        dummy.scale.set(r.sx, r.sy, r.sz);
+        dummy.updateMatrix();
+        shoreInst.setMatrixAt(i, dummy.matrix);
+        const shade = 0.72 + shoreRng() * 0.28;
+        tint.setRGB(shade, shade * 0.99, shade * 0.96);
+        shoreInst.setColorAt(i, tint);
+      }
+      shoreInst.instanceMatrix.needsUpdate = true;
+      if (shoreInst.instanceColor) shoreInst.instanceColor.needsUpdate = true;
+      shoreInst.computeBoundingSphere();
+      this.group.add(shoreInst);
+      this.disposableGeometries.push(shoreGeo);
+      this.disposableMaterials.push(shoreMat);
+    }
   }
 
   /**
-   * Sculpted faceted Alpine Mountain Range ringing the outer horizon (2 InstancedMesh draw calls).
-   * Strictly placed outside 380m+ clearance from every track point so mountains NEVER touch the track.
+   * Two-layer Alpine Mountain Range ringing the outer horizon (inner rugged rocky ridges +
+   * outer towering snow-capped peaks), strictly outside 380m+ clearance from every track point.
    */
   private buildDistantAlpinePeaks(): void {
     const rand = createRng(99317);
-    const placements: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; rotY: number }> = [];
+    interface PeakPlacement {
+      x: number;
+      y: number;
+      z: number;
+      sx: number;
+      sy: number;
+      sz: number;
+      rotY: number;
+      isOuter: boolean;
+    }
+    const innerPlacements: PeakPlacement[] = [];
+    const outerPlacements: PeakPlacement[] = [];
 
-    // Ring the distant horizon around the compact 6.84 km circuit center (360, 215)
-    const ringCount = 26;
-    for (let i = 0; i < ringCount; i++) {
-      const angle = (i / ringCount) * Math.PI * 2 + (rand() - 0.5) * 0.1;
-      const radius = 1650 + rand() * 440;
+    // Inner rugged rocky foothills ring (1280-1600m)
+    const innerCount = 24;
+    for (let i = 0; i < innerCount; i++) {
+      const angle = (i / innerCount) * Math.PI * 2 + (rand() - 0.5) * 0.14;
+      const radius = 1280 + rand() * 320;
       const mx = 360 + Math.cos(angle) * radius;
       const mz = 215 + Math.sin(angle) * radius;
-
-      // Guarantee huge 380m+ safety clearance from any part of the road
       if (this.track.getDistanceToCenterline(mx, mz) < 380) continue;
 
-      const baseW = 300 + rand() * 240;
-      const height = 210 + rand() * 240;
-      placements.push({
+      const baseW = 240 + rand() * 210;
+      const height = 145 + rand() * 145;
+      innerPlacements.push({
         x: mx,
-        y: -15,
+        y: -18,
         z: mz,
         sx: baseW,
         sy: height,
-        sz: baseW * (0.85 + rand() * 0.35),
+        sz: baseW * (0.78 + rand() * 0.42),
         rotY: rand() * Math.PI * 2,
+        isOuter: false,
       });
     }
 
-    if (placements.length === 0) return;
+    // Outer towering snow-capped alpine peaks ring (1720-2150m)
+    const outerCount = 30;
+    for (let i = 0; i < outerCount; i++) {
+      const angle = (i / outerCount) * Math.PI * 2 + (rand() - 0.5) * 0.11;
+      const radius = 1720 + rand() * 430;
+      const mx = 360 + Math.cos(angle) * radius;
+      const mz = 215 + Math.sin(angle) * radius;
+      if (this.track.getDistanceToCenterline(mx, mz) < 380) continue;
+
+      const baseW = 320 + rand() * 260;
+      const height = 270 + rand() * 260;
+      outerPlacements.push({
+        x: mx,
+        y: -22,
+        z: mz,
+        sx: baseW,
+        sy: height,
+        sz: baseW * (0.82 + rand() * 0.4),
+        rotY: rand() * Math.PI * 2,
+        isOuter: true,
+      });
+    }
+
+    const totalPeaks = innerPlacements.length + outerPlacements.length;
+    if (totalPeaks === 0) return;
 
     const rockPeakGeo = new THREE.ConeGeometry(1.0, 1.0, 7);
     rockPeakGeo.translate(0, 0.5, 0);
@@ -242,37 +397,54 @@ export class RacingEnvironment {
     snowCapGeo.translate(0, 0.79, 0);
 
     const rockMat = new THREE.MeshStandardMaterial({
-      color: 0x6b7785,
+      color: 0x627386,
       roughness: 0.92,
       metalness: 0.04,
       flatShading: true,
     });
     const snowMat = new THREE.MeshStandardMaterial({
       color: 0xeef5fc,
-      roughness: 0.78,
+      roughness: 0.76,
       metalness: 0.05,
       flatShading: true,
     });
     this.disposableGeometries.push(rockPeakGeo, snowCapGeo);
     this.disposableMaterials.push(rockMat, snowMat);
 
-    const rockInst = new THREE.InstancedMesh(rockPeakGeo, rockMat, placements.length);
-    const snowInst = new THREE.InstancedMesh(snowCapGeo, snowMat, placements.length);
+    const rockInst = new THREE.InstancedMesh(rockPeakGeo, rockMat, totalPeaks);
+    const snowInst = new THREE.InstancedMesh(snowCapGeo, snowMat, outerPlacements.length);
     const dummy = new THREE.Object3D();
     const tint = new THREE.Color();
 
-    for (let i = 0; i < placements.length; i++) {
-      const p = placements[i];
+    let rockIdx = 0;
+    for (const p of innerPlacements) {
       dummy.position.set(p.x, p.y, p.z);
       dummy.rotation.set(0, p.rotY, 0);
       dummy.scale.set(p.sx, p.sy, p.sz);
       dummy.updateMatrix();
-      rockInst.setMatrixAt(i, dummy.matrix);
+      rockInst.setMatrixAt(rockIdx, dummy.matrix);
+
+      // Warmer weathered slate-olive-grey for closer ridges
+      const shade = 0.76 + rand() * 0.22;
+      tint.setRGB(shade * 0.88, shade * 0.93, shade * 0.94);
+      rockInst.setColorAt(rockIdx, tint);
+      rockIdx++;
+    }
+
+    for (let i = 0; i < outerPlacements.length; i++) {
+      const p = outerPlacements[i];
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.rotation.set(0, p.rotY, 0);
+      dummy.scale.set(p.sx, p.sy, p.sz);
+      dummy.updateMatrix();
+      rockInst.setMatrixAt(rockIdx, dummy.matrix);
       snowInst.setMatrixAt(i, dummy.matrix);
 
-      const shade = 0.78 + rand() * 0.24;
-      tint.setRGB(shade * 0.85, shade * 0.92, shade);
-      rockInst.setColorAt(i, tint);
+      // Cooler atmospheric blue-slate tint blending distant peaks into scene.fog
+      const shade = 0.8 + rand() * 0.22;
+      tint.setRGB(shade * 0.78, shade * 0.88, shade * 1.02);
+      rockInst.setColorAt(rockIdx, tint);
+      rockIdx++;
     }
 
     rockInst.instanceMatrix.needsUpdate = true;
@@ -702,13 +874,13 @@ export class RacingEnvironment {
 
     // Place lush sunlit trackside groves strictly outside the barrier corridor (dTrack >= 64m)
     const samples = this.track.samples;
-    for (let i = 0; i < samples.length && pines.length + accents.length < 380; i += 3) {
+    for (let i = 0; i < samples.length && pines.length + accents.length < 460; i += 2) {
       const s = samples[i];
       for (const side of [-1, 1] as const) {
-        if (rand() > 0.64) continue;
-        const distFromCenter = 66 + rand() * 260;
-        const tx = s.point.x + s.right.x * side * distFromCenter + (rand() - 0.5) * 36;
-        const tz = s.point.z + s.right.z * side * distFromCenter + (rand() - 0.5) * 36;
+        if (rand() > 0.56) continue;
+        const distFromCenter = 66 + rand() * 270;
+        const tx = s.point.x + s.right.x * side * distFromCenter + (rand() - 0.5) * 38;
+        const tz = s.point.z + s.right.z * side * distFromCenter + (rand() - 0.5) * 38;
 
         // Keep track corridor & main straight pit/grandstand plaza strictly clear
         if (tx > -128 && tx < 128 && tz > -350 && tz < 330) continue;
@@ -718,9 +890,9 @@ export class RacingEnvironment {
         const y = this.groundHeightAt(tx, tz);
         if (y < -0.5) continue;
 
-        const scale = 1.6 + rand() * 1.15;
+        const scale = 1.45 + rand() * 1.35;
         const rotY = rand() * Math.PI * 2;
-        const isAccent = dTrack < 160 && rand() < 0.28;
+        const isAccent = dTrack < 160 && rand() < 0.24;
         if (isAccent) {
           accents.push({ x: tx, y, z: tz, scale, rotY });
         } else {
@@ -729,7 +901,7 @@ export class RacingEnvironment {
       }
     }
 
-    // Pine Trees (Composite 3-part InstancedMesh)
+    // Pine Trees (Composite 3-part InstancedMesh with varied spruce/fir/cypress proportions)
     const trunkGeo = new THREE.CylinderGeometry(0.32, 0.48, 3.4, 6);
     trunkGeo.translate(0, 1.7, 0);
     const pineLowerGeo = new THREE.ConeGeometry(2.8, 5.6, 6);
@@ -759,18 +931,28 @@ export class RacingEnvironment {
 
     for (let i = 0; i < pines.length; i++) {
       const p = pines[i];
+      const tallFactor = 0.88 + rand() * 0.46;
+      const widthFactor = 0.82 + rand() * 0.34;
       dummy.position.set(p.x, p.y - 0.2, p.z);
       dummy.rotation.set(0, p.rotY, 0);
-      dummy.scale.setScalar(p.scale);
+      dummy.scale.set(p.scale * widthFactor, p.scale * tallFactor, p.scale * widthFactor);
       dummy.updateMatrix();
 
       pineTrunkInst.setMatrixAt(i, dummy.matrix);
       pineLowerInst.setMatrixAt(i, dummy.matrix);
       pineUpperInst.setMatrixAt(i, dummy.matrix);
 
-      tint.setHSL(0.32 + (rand() - 0.5) * 0.06, 0.44 + rand() * 0.14, 0.24 + rand() * 0.1);
+      // Natural spruce, alpine fir, and deep cypress conifer hue variation
+      const species = rand();
+      if (species < 0.4) {
+        tint.setHSL(0.31 + (rand() - 0.5) * 0.04, 0.42 + rand() * 0.14, 0.22 + rand() * 0.09);
+      } else if (species < 0.78) {
+        tint.setHSL(0.36 + (rand() - 0.5) * 0.04, 0.34 + rand() * 0.14, 0.25 + rand() * 0.1);
+      } else {
+        tint.setHSL(0.26 + (rand() - 0.5) * 0.04, 0.46 + rand() * 0.12, 0.27 + rand() * 0.1);
+      }
       pineLowerInst.setColorAt(i, tint);
-      tint.offsetHSL(0, 0.02, 0.04);
+      tint.offsetHSL(0, 0.02, 0.05);
       pineUpperInst.setColorAt(i, tint);
     }
 

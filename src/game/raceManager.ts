@@ -538,6 +538,40 @@ export class RaceManager {
         }
 
         if (deepestOverlap > 0.002) {
+          const isPlayerPair = a.isPlayer || b.isPlayer;
+
+          if (!isPlayerPair) {
+            // AI-vs-AI Smart Anti-Collision: separate purely laterally across the track
+            // so AI cars smoothly glide side-by-side without bumping or losing forward speed!
+            const midX = (a.state.position.x + b.state.position.x) * 0.5;
+            const midZ = (a.state.position.z + b.state.position.z) * 0.5;
+            const proj = this.track.projectPoint(midX, midZ);
+            const rightX = proj.right.x;
+            const rightZ = proj.right.z;
+
+            // Project separation vector onto track right axis so forward speed is untouched
+            const latDot = pushNx * rightX + pushNz * rightZ;
+            const pushSign = Math.abs(latDot) > 0.08
+              ? Math.sign(latDot)
+              : a.state.lateralOffset <= b.state.lateralOffset
+                ? 1
+                : -1;
+            const latSep = Math.min(Math.max(deepestOverlap * 0.68, 0.24), 0.78);
+
+            a.state.position.x -= rightX * pushSign * latSep;
+            a.state.position.z -= rightZ * pushSign * latSep;
+            b.state.position.x += rightX * pushSign * latSep;
+            b.state.position.z += rightZ * pushSign * latSep;
+
+            // Gently nudge lateral velocity outward (zero forwardSpeed penalty!)
+            a.state.lateralSpeed = THREE.MathUtils.clamp(a.state.lateralSpeed - pushSign * 1.4, -10, 10);
+            b.state.lateralSpeed = THREE.MathUtils.clamp(b.state.lateralSpeed + pushSign * 1.4, -10, 10);
+
+            a.clamp();
+            b.clamp();
+            continue;
+          }
+
           const sep = Math.min(deepestOverlap * 0.54, 0.55);
           a.state.position.x -= pushNx * sep;
           a.state.position.z -= pushNz * sep;
@@ -563,25 +597,27 @@ export class RaceManager {
             const aRightDot = aRightX * pushNx + aRightZ * pushNz;
             a.state.forwardSpeed -= aFwdDot * impulse;
             a.state.lateralSpeed -= aRightDot * impulse * 0.65;
-            a.state.forwardSpeed *= 1 - 0.08 * impactNorm;
-            if (!a.isPlayer && a.state.forwardSpeed < 0) a.state.forwardSpeed = 0;
+            if (a.isPlayer) {
+              a.state.forwardSpeed *= 1 - 0.08 * impactNorm;
+            } else if (a.state.forwardSpeed < 0) {
+              a.state.forwardSpeed = 0;
+            }
 
             const bFwdDot = sinB * pushNx + cosB * pushNz;
             const bRightDot = bRightX * pushNx + bRightZ * pushNz;
             b.state.forwardSpeed += bFwdDot * impulse;
             b.state.lateralSpeed += bRightDot * impulse * 0.65;
-            b.state.forwardSpeed *= 1 - 0.08 * impactNorm;
-            if (!b.isPlayer && b.state.forwardSpeed < 0) b.state.forwardSpeed = 0;
-
-            if (a.isPlayer || b.isPlayer) {
-              result.playerCollisionIntensity = Math.max(
-                result.playerCollisionIntensity,
-                impactNorm,
-              );
-              result.collisionSparks.push({ x: contactX, y: 0.55, z: contactZ });
-            } else if (impactNorm > 0.4 && result.collisionSparks.length < 4) {
-              result.collisionSparks.push({ x: contactX, y: 0.55, z: contactZ });
+            if (b.isPlayer) {
+              b.state.forwardSpeed *= 1 - 0.08 * impactNorm;
+            } else if (b.state.forwardSpeed < 0) {
+              b.state.forwardSpeed = 0;
             }
+
+            result.playerCollisionIntensity = Math.max(
+              result.playerCollisionIntensity,
+              impactNorm,
+            );
+            result.collisionSparks.push({ x: contactX, y: 0.55, z: contactZ });
           }
 
           a.clamp();

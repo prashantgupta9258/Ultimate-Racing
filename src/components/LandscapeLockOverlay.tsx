@@ -1,5 +1,4 @@
 import { Maximize2, Smartphone } from 'lucide-react';
-import { PWAInstallButton } from './PWAInstallButton';
 
 interface LandscapeLockOverlayProps {
   isPortrait: boolean;
@@ -81,8 +80,6 @@ export function LandscapeLockOverlay({ isPortrait }: LandscapeLockOverlayProps) 
           <Maximize2 className="w-4 h-4" />
           <span>ENTER LANDSCAPE FULLSCREEN</span>
         </button>
-
-        <PWAInstallButton mobileTabletOnly variant="primary" />
       </div>
     </div>
   );

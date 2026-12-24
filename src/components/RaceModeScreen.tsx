@@ -1,7 +1,6 @@
 import { ArrowLeft, Check, Compass, Play, Timer, Trophy } from 'lucide-react';
 import type { RaceMode } from '../game/types';
 import { formatRaceTime } from '../utils/formatTime';
-import { PWAInstallButton } from './PWAInstallButton';
 
 interface RaceModeScreenProps {
   selectedMode: RaceMode;
@@ -26,11 +25,11 @@ const MODE_CARDS: ModeCardConfig[] = [
     id: 'grand_prix',
     title: 'GRAND PRIX',
     subtitle: '30-Car Championship',
-    description: '30 racers across 3 laps against 29 500X-smart AI rivals (350 km/h max) on the 100X circuit.',
+    description: '30 racers across 3 laps against 29 smart AI rivals (250–450 km/h) on the Alpine circuit.',
     ctaLabel: 'START RACE',
     highlights: [
       '30 cars on a 4X-wide starting grid',
-      '500X-smart 350 km/h AI with 3-stage pathing',
+      'Smart overtaking AI with zero pile-ups',
       '3-lap race — all cars stop at finish',
     ],
     accentColor: '#ef4444',
@@ -39,10 +38,10 @@ const MODE_CARDS: ModeCardConfig[] = [
     id: 'time_trial',
     title: 'TIME TRIAL',
     subtitle: 'Solo Stopwatch Challenge',
-    description: 'Race against the clock on a clear 11.5 km circuit and beat your best lap.',
+    description: 'Race against the clock on a clear 6.84 km circuit and beat your best lap.',
     ctaLabel: 'START TIME TRIAL',
     highlights: [
-      'Solo 11.5 km track with zero traffic',
+      'Solo 6.84 km track with zero traffic',
       '3 timed laps with rolling best lap',
       'Personal best lap saved locally',
     ],
@@ -52,7 +51,7 @@ const MODE_CARDS: ModeCardConfig[] = [
     id: 'practice',
     title: 'PRACTICE',
     subtitle: 'Open Circuit Free Drive',
-    description: 'Explore every corner and practice high-speed lines at your own pace.',
+    description: 'Explore every sharp corner and practice high-speed lines at your own pace.',
     ctaLabel: 'START PRACTICE',
     highlights: [
       'Solo driving with zero traffic',
@@ -83,9 +82,9 @@ export function RaceModeScreen({
   const activeConfig = MODE_CARDS.find((c) => c.id === selectedMode) ?? MODE_CARDS[0];
 
   return (
-    <div className="fixed inset-0 z-20 h-dvh overflow-hidden flex flex-col justify-between bg-[#080b11]/84 px-4 sm:px-8 py-3 sm:py-4">
+    <div className="fixed inset-0 z-20 h-dvh overflow-y-auto flex flex-col justify-between bg-[#080b11]/86 px-3 sm:px-8 py-2.5 sm:py-4">
       {/* Compact Top Bar */}
-      <div className="flex items-center justify-between gap-3 max-w-6xl w-full mx-auto shrink-0">
+      <div className="flex items-center justify-between gap-2 max-w-6xl w-full mx-auto shrink-0">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -95,36 +94,35 @@ export function RaceModeScreen({
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>BACK</span>
           </button>
-          <PWAInstallButton compact mobileTabletOnly />
         </div>
 
-        <div className="text-right leading-tight">
-          <div className="text-[10px] sm:text-[11px] font-medium text-slate-400">
+        <div className="text-right leading-tight min-w-0">
+          <div className="text-[10px] sm:text-[11px] font-medium text-slate-400 truncate">
             Alpine Grand Prix Circuit
           </div>
-          <div className="text-[11px] sm:text-xs font-semibold text-slate-200">
-            100X Apex Hell Track · 500X AI (350 km/h) · 30 Racers
+          <div className="text-[10px] sm:text-xs font-semibold text-slate-200 truncate">
+            6.84 km Technical Track · 30 Racers
           </div>
         </div>
       </div>
 
-      {/* Main Single-Screen Selection Content (Zero Scroll) */}
+      {/* Main Single-Screen Selection Content */}
       <div className="max-w-6xl w-full mx-auto flex-1 min-h-0 flex flex-col justify-center py-2 sm:py-3">
-        <div className="mb-2.5 sm:mb-4 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-1 shrink-0">
+        <div className="mb-2 sm:mb-4 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-1 shrink-0">
           <div>
-            <div className="text-[10px] sm:text-[11px] font-semibold tracking-wider text-[#ef4444]">
+            <div className="text-[10px] font-semibold tracking-wider text-[#ef4444]">
               EVENT FORMAT
             </div>
-            <h1 className="font-display italic font-bold text-2xl sm:text-4xl leading-none tracking-tight text-white mt-0.5">
+            <h1 className="font-display italic font-bold text-xl sm:text-4xl leading-none tracking-tight text-white mt-0.5">
               SELECT RACE MODE
             </h1>
           </div>
-          <p className="text-xs text-slate-300 hidden sm:block max-w-md text-right">
-            Choose your session format on the 100X Apex Hell circuit. Your GT car is ready on grid.
+          <p className="text-xs text-slate-300 hidden md:block max-w-md text-right">
+            Choose your session format on the Alpine Grand Prix circuit. Your GT car is ready on grid.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-4 min-h-0">
+        <div className="grid grid-cols-3 gap-2 sm:gap-4 min-h-0">
           {MODE_CARDS.map((card) => {
             const isSelected = card.id === selectedMode;
             return (

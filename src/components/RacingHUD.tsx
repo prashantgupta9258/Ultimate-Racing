@@ -91,44 +91,44 @@ export function RacingHUD({
   return (
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between safe-hud-inset">
       {/* TOP PERIMETER BAR */}
-      <div className="flex items-start justify-between gap-2 sm:gap-4">
-        {/* Top-Left: Mode-Adapted Telemetry (Standing Place ONLY — Standings block removed) */}
-        <div className="flex flex-col items-start gap-2">
+      <div className="flex items-start justify-between gap-1.5 sm:gap-4 min-w-0">
+        {/* Top-Left: Mode-Adapted Telemetry */}
+        <div className="flex flex-col items-start gap-1.5 min-w-0">
           {isGrandPrix && (
-            <div className="bg-[#0b0e14]/86 border border-white/14 rounded-lg px-2.5 py-2 sm:px-4 sm:py-3 flex items-center gap-3 sm:gap-5">
+            <div className="bg-[#0b0e14]/86 border border-white/14 rounded-lg px-2 py-1.5 sm:px-3.5 sm:py-2.5 flex items-center gap-2 sm:gap-4">
               {/* Standing Place Only */}
-              <div>
-                <div className="text-[10px] sm:text-[11px] font-medium text-slate-400">Pos</div>
-                <div className="font-display font-bold text-lg sm:text-2xl leading-none text-white flex items-baseline gap-0.5 mt-0.5">
+              <div className="shrink-0">
+                <div className="text-[9px] sm:text-[10px] font-medium text-slate-400 leading-none">Pos</div>
+                <div className="font-display font-bold text-base sm:text-2xl leading-none text-white flex items-baseline gap-0.5 mt-0.5">
                   <span className="font-telemetry">{telemetry.position}</span>
-                  <span className="text-[10px] sm:text-xs text-amber-400">
+                  <span className="text-[9px] sm:text-xs text-amber-400">
                     {formatOrdinal(telemetry.position)}
                   </span>
-                  <span className="text-[10px] sm:text-xs font-telemetry text-slate-400 ml-0.5 sm:ml-1">
+                  <span className="text-[9px] sm:text-xs font-telemetry text-slate-400 hidden sm:inline ml-0.5">
                     /{telemetry.totalRacers}
                   </span>
                 </div>
               </div>
 
-              <div className="w-px h-7 sm:h-8 bg-white/12" aria-hidden="true" />
+              <div className="w-px h-6 sm:h-8 bg-white/12 shrink-0" aria-hidden="true" />
 
               {/* Lap Counter */}
-              <div>
-                <div className="text-[10px] sm:text-[11px] font-medium text-slate-400">Lap</div>
-                <div className="font-telemetry font-bold text-lg sm:text-2xl leading-none text-white mt-0.5">
+              <div className="shrink-0">
+                <div className="text-[9px] sm:text-[10px] font-medium text-slate-400 leading-none">Lap</div>
+                <div className="font-telemetry font-bold text-base sm:text-2xl leading-none text-white mt-0.5">
                   {telemetry.currentLap}
-                  <span className="text-xs sm:text-sm text-slate-400 font-medium">
+                  <span className="text-[10px] sm:text-sm text-slate-400 font-medium">
                     /{telemetry.totalLaps}
                   </span>
                 </div>
               </div>
 
-              <div className="w-px h-7 sm:h-8 bg-white/12" aria-hidden="true" />
+              <div className="w-px h-6 sm:h-8 bg-white/12 shrink-0" aria-hidden="true" />
 
               {/* Race Timer */}
-              <div className="min-w-[78px] sm:min-w-[104px]">
-                <div className="text-[10px] sm:text-[11px] font-medium text-slate-400">Time</div>
-                <div className="font-telemetry font-semibold text-base sm:text-xl leading-none text-white mt-1">
+              <div className="min-w-[66px] sm:min-w-[96px] shrink-0">
+                <div className="text-[9px] sm:text-[10px] font-medium text-slate-400 leading-none">Time</div>
+                <div className="font-telemetry font-semibold text-xs sm:text-xl leading-none text-white mt-1">
                   {formatRaceTime(telemetry.raceTimeMs)}
                 </div>
               </div>
@@ -148,24 +148,24 @@ export function RacingHUD({
           )}
 
           {isTimeTrial && (
-            <div className="bg-[#0b0e14]/86 border border-white/14 rounded-lg px-2.5 py-2 sm:px-4 sm:py-3 flex items-center gap-3 sm:gap-5">
-              <div>
-                <div className="text-[9px] sm:text-[10px] font-semibold tracking-wider text-amber-400">
+            <div className="bg-[#0b0e14]/86 border border-white/14 rounded-lg px-2 py-1.5 sm:px-3.5 sm:py-2.5 flex items-center gap-2 sm:gap-4">
+              <div className="shrink-0">
+                <div className="text-[8px] sm:text-[10px] font-semibold tracking-wider text-amber-400 leading-none">
                   TIME TRIAL
                 </div>
-                <div className="font-telemetry font-bold text-lg sm:text-2xl leading-none text-white mt-0.5">
+                <div className="font-telemetry font-bold text-base sm:text-2xl leading-none text-white mt-0.5">
                   L{telemetry.currentLap}
-                  <span className="text-xs sm:text-sm text-slate-400 font-medium">
+                  <span className="text-[10px] sm:text-sm text-slate-400 font-medium">
                     /{telemetry.totalLaps}
                   </span>
                 </div>
               </div>
 
-              <div className="w-px h-7 sm:h-8 bg-white/12" aria-hidden="true" />
+              <div className="w-px h-6 sm:h-8 bg-white/12 shrink-0" aria-hidden="true" />
 
-              <div className="min-w-[78px] sm:min-w-[104px]">
-                <div className="text-[10px] sm:text-[11px] font-medium text-slate-400">Lap Time</div>
-                <div className="font-telemetry font-semibold text-base sm:text-xl leading-none text-white mt-1">
+              <div className="min-w-[66px] sm:min-w-[96px] shrink-0">
+                <div className="text-[9px] sm:text-[10px] font-medium text-slate-400 leading-none">Lap Time</div>
+                <div className="font-telemetry font-semibold text-xs sm:text-xl leading-none text-white mt-1">
                   {formatRaceTime(telemetry.currentLapTimeMs)}
                 </div>
               </div>
@@ -196,21 +196,21 @@ export function RacingHUD({
           )}
 
           {isPractice && (
-            <div className="bg-[#0b0e14]/86 border border-white/14 rounded-lg px-2.5 py-2 sm:px-4 sm:py-3 flex items-center gap-3 sm:gap-5">
-              <div>
-                <div className="text-[9px] sm:text-[10px] font-semibold tracking-wider text-sky-400">
+            <div className="bg-[#0b0e14]/86 border border-white/14 rounded-lg px-2 py-1.5 sm:px-3.5 sm:py-2.5 flex items-center gap-2 sm:gap-4">
+              <div className="shrink-0">
+                <div className="text-[8px] sm:text-[10px] font-semibold tracking-wider text-sky-400 leading-none">
                   PRACTICE
                 </div>
-                <div className="font-telemetry font-bold text-lg sm:text-2xl leading-none text-white mt-0.5">
-                  Lap {telemetry.currentLap}
+                <div className="font-telemetry font-bold text-base sm:text-2xl leading-none text-white mt-0.5">
+                  L{telemetry.currentLap}
                 </div>
               </div>
 
-              <div className="w-px h-7 sm:h-8 bg-white/12" aria-hidden="true" />
+              <div className="w-px h-6 sm:h-8 bg-white/12 shrink-0" aria-hidden="true" />
 
-              <div className="min-w-[78px] sm:min-w-[104px]">
-                <div className="text-[10px] sm:text-[11px] font-medium text-slate-400">Lap Timer</div>
-                <div className="font-telemetry font-semibold text-base sm:text-xl leading-none text-white mt-1">
+              <div className="min-w-[66px] sm:min-w-[96px] shrink-0">
+                <div className="text-[9px] sm:text-[10px] font-medium text-slate-400 leading-none">Lap Timer</div>
+                <div className="font-telemetry font-semibold text-xs sm:text-xl leading-none text-white mt-1">
                   {formatRaceTime(telemetry.currentLapTimeMs)}
                 </div>
               </div>
@@ -240,27 +240,27 @@ export function RacingHUD({
         </div>
 
         {/* Top-Right: Action Controls + Circuit Minimap cleanly positioned on the top-right */}
-        <div className="flex flex-col items-end gap-2">
-          <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 bg-[#0b0e14]/86 border border-white/14 rounded-lg p-1 sm:p-1.5">
+        <div className="flex flex-col items-end gap-1.5 shrink-0">
+          <div className="pointer-events-auto flex items-center gap-0.5 sm:gap-1.5 bg-[#0b0e14]/86 border border-white/14 rounded-lg p-1">
             <button
               type="button"
               onClick={onCycleCamera}
               title="Switch Camera (C)"
-              className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 text-xs font-medium text-slate-100 hover:bg-white/10 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-100 hover:bg-white/10 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 min-h-[34px]"
             >
               <Camera className="w-3.5 h-3.5 text-amber-400" />
-              <span className="hidden md:inline">{telemetry.cameraLabel}</span>
-              <span className="font-telemetry text-[10px] text-slate-400 hidden lg:inline">[C]</span>
+              <span className="hidden lg:inline">{telemetry.cameraLabel}</span>
+              <span className="font-telemetry text-[10px] text-slate-400 hidden xl:inline">[C]</span>
             </button>
 
             <button
               type="button"
               onClick={onOpenControllerPicker}
-              title="Choose Controller Mode (7 options)"
-              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-100 hover:bg-white/10 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="Choose Controller Mode (9 options)"
+              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-100 hover:bg-white/10 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 min-h-[34px]"
             >
               <Gamepad2 className="w-3.5 h-3.5 text-[#ef4444]" />
-              <span className="hidden sm:inline">{activeControllerLabel}</span>
+              <span className="hidden md:inline">{activeControllerLabel}</span>
             </button>
 
             <button
@@ -310,12 +310,12 @@ export function RacingHUD({
             </button>
           </div>
 
-          {/* Live Circuit Minimap — positioned on Top-Right side */}
+          {/* Live Circuit Minimap — height-aware scaling so it never overlaps touch controls */}
           {minimap && (
-            <div className="bg-[#0b0e14]/84 border border-white/14 rounded-lg p-1.5 sm:p-2">
+            <div className="bg-[#0b0e14]/84 border border-white/14 rounded-lg p-1 sm:p-1.5">
               <svg
                 viewBox="0 0 152 152"
-                className="w-[96px] h-[96px] sm:w-[136px] sm:h-[136px] block"
+                className="hud-minimap-svg block"
                 aria-label="Circuit minimap"
               >
                 <polygon
@@ -424,10 +424,10 @@ export function RacingHUD({
 
       {/* BOTTOM PERIMETER ROW */}
       {touchButtonsVisible ? (
-        <div className="flex items-end justify-center pb-2">
+        <div className="flex items-end justify-center pb-0.5 sm:pb-1">
           {telemetry.controllerMode !== 'auto_accelerate_tilt' && (
             <div
-              className={`bg-[#0b0e14]/86 border rounded-lg px-3.5 py-2 flex items-center gap-3 ${
+              className={`bg-[#0b0e14]/86 border rounded-lg px-2.5 py-1.5 sm:px-3.5 sm:py-2 flex items-center gap-2 sm:gap-3 max-w-[calc(100vw-290px)] min-w-[130px] overflow-hidden ${
                 telemetry.isSlowed
                   ? 'border-red-500/80 shadow-[0_0_16px_rgba(239,68,68,0.4)]'
                   : telemetry.isBoosting
@@ -437,9 +437,9 @@ export function RacingHUD({
                       : 'border-white/14'
               }`}
             >
-              <div className="flex items-baseline gap-1.5">
+              <div className="flex items-baseline gap-1 shrink-0">
                 <span
-                  className={`font-telemetry font-bold text-2xl sm:text-3xl leading-none ${
+                  className={`font-telemetry font-bold text-lg sm:text-2xl leading-none ${
                     telemetry.isSlowed
                       ? 'text-red-400'
                       : telemetry.isBoosting
@@ -451,19 +451,19 @@ export function RacingHUD({
                 >
                   {telemetry.speedKmh}
                 </span>
-                <span className="text-[10px] font-semibold tracking-wider text-slate-400">
+                <span className="text-[8px] sm:text-[10px] font-semibold tracking-wider text-slate-400">
                   KM/H
                 </span>
               </div>
-              <div className="w-px h-6 bg-white/12" aria-hidden="true" />
-              <div className="flex items-center gap-1 text-xs">
-                <span className="text-slate-400 text-[10px]">G</span>
-                <span className="font-telemetry font-bold text-sm text-amber-400">
+              <div className="w-px h-5 bg-white/12 shrink-0" aria-hidden="true" />
+              <div className="flex items-center gap-1 text-xs shrink-0">
+                <span className="text-slate-400 text-[9px]">G</span>
+                <span className="font-telemetry font-bold text-xs sm:text-sm text-amber-400">
                   {telemetry.gear}
                 </span>
               </div>
-              <div className="w-px h-6 bg-white/12" aria-hidden="true" />
-              <div className="flex flex-col gap-1 min-w-[60px]">
+              <div className="w-px h-5 bg-white/12 hidden sm:block shrink-0" aria-hidden="true" />
+              <div className="hidden sm:flex flex-col gap-0.5 min-w-[52px]">
                 <div className="flex items-center justify-between gap-1 text-[9px] font-semibold tracking-wider">
                   <span className="inline-flex items-center gap-0.5 text-sky-400">
                     <Zap className="w-2.5 h-2.5" />
@@ -480,8 +480,8 @@ export function RacingHUD({
                   />
                 </div>
               </div>
-              <div className="w-px h-6 bg-white/12" aria-hidden="true" />
-              <div className="flex flex-col gap-1 min-w-[54px]">
+              <div className="w-px h-5 bg-white/12 hidden md:block shrink-0" aria-hidden="true" />
+              <div className="hidden md:flex flex-col gap-0.5 min-w-[50px]">
                 <div className="flex items-center justify-between gap-1 text-[9px] font-semibold tracking-wider">
                   <span className="text-slate-400">TIRE</span>
                   <span
@@ -706,7 +706,7 @@ export function RacingHUD({
         </div>
       )}
 
-      {/* Mobile & Tablet 7-Mode Interactive Touch / Tilt / Gamepad Overlay */}
+      {/* Mobile & Tablet 9-Mode Interactive Touch / Tilt / Motion / Gamepad Overlay */}
       {renderTouchOverlay && (
         <TouchControllerOverlay
           controllerMode={telemetry.controllerMode}

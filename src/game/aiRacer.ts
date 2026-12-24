@@ -363,12 +363,34 @@ export class AIRacer {
     this.wasOnSlowPad = onSlowPad;
 
     const effectiveBrakeDecel = this.profile.brakeRate * 0.94;
-    const immediateLateralRepulse = 0;
+    let immediateLateralRepulse = 0;
 
-    // Run full 20-band curvature + 30-car proximity + 21-lane 3-stage DP planner every 3 frames (staggered across grid)
-    // At 150 FPS this runs at 50 Hz per AI car — faster than human reflexes while cutting CPU time by 66%!
+    // Fast close-quarters anti-collision radar (runs every frame — guarantees AI cars steer smoothly around neighbors without touching or slowing!)
+    for (let i = 0; i < nearbyRacers.length; i++) {
+      const other = nearbyRacers[i];
+      if (other.id === this.profile.id) continue;
+      const dx = other.x - px;
+      if (dx > 22 || dx < -22) continue;
+      const dz = other.z - pz;
+      if (dz > 22 || dz < -22) continue;
+      const dSq = dx * dx + dz * dz;
+      if (dSq > 22 * 22 || dSq < 0.01) continue;
+
+      const localFwd = dx * sinY + dz * cosY;
+      const localLeft = dx * cosY - dz * sinY;
+      if (localFwd > -5.5 && localFwd < 19.5 && Math.abs(localLeft) < 4.8) {
+        const proximity = 1.0 - THREE.MathUtils.clamp((Math.abs(localLeft) - 1.6) / 3.2, 0, 1);
+        const fwdWeight = localFwd >= 0 ? 1.0 - localFwd / 22.0 : 0.65;
+        // Push away from neighbor: if neighbor is on left (+localLeft), steer right (-repulse)
+        const awayDir = Math.abs(localLeft) > 0.15 ? -Math.sign(localLeft) : myLat > 0 ? 1 : -1;
+        immediateLateralRepulse += awayDir * (0.28 + 0.55 * proximity) * fwdWeight;
+      }
+    }
+    immediateLateralRepulse = THREE.MathUtils.clamp(immediateLateralRepulse, -0.55, 0.55);
+
+    // Run full 20-band curvature + 30-car proximity + 21-lane 3-stage DP planner every 2 frames (faster response!)
     this.plannerFrame++;
-    const runTacticalPlanner = this.plannerFrame % 3 === 0 || this.plannerFrame <= 1;
+    const runTacticalPlanner = this.plannerFrame % 2 === 0 || this.plannerFrame <= 1 || Math.abs(immediateLateralRepulse) > 0.1;
 
     if (runTacticalPlanner) {
       let nearSignedCurv = 0;
@@ -533,92 +555,92 @@ export class AIRacer {
         if (other.id === this.profile.id) continue;
 
         const dx = other.x - px;
-        if (dx > 82 || dx < -82) continue;
+        if (dx > 108 || dx < -108) continue;
         const dz = other.z - pz;
-        if (dz > 82 || dz < -82) continue;
+        if (dz > 108 || dz < -108) continue;
         const distSq = dx * dx + dz * dz;
-        if (distSq > 80 * 80 || distSq < 0.01) continue;
+        if (distSq > 106 * 106 || distSq < 0.01) continue;
 
         const localFwd = dx * sinY + dz * cosY;
         const localLeft = dx * cosY - dz * sinY;
 
-        if (localFwd > 0.3 && localFwd < 72.0) {
+        if (localFwd > -1.0 && localFwd < 96.0) {
           const closingRate = this.state.forwardSpeed - other.forwardSpeed;
 
+          // Long-range draft only when safely spaced (26–48m ahead), never crowding rear bumper
           if (
-            localFwd > 5.0 &&
-            localFwd < 44.0 &&
-            Math.abs(localLeft) < 3.6 &&
-            this.state.forwardSpeed > 32.0
+            localFwd > 26.0 &&
+            localFwd < 48.0 &&
+            Math.abs(localLeft) < 3.8 &&
+            this.state.forwardSpeed > 32.0 &&
+            closingRate < 6.0
           ) {
-            const draftFactor = 1.0 - Math.abs(localFwd - 19.0) / 26.0;
+            const draftFactor = 1.0 - Math.abs(localFwd - 35.0) / 18.0;
             slipstreamBoost = Math.max(
               slipstreamBoost,
               1.0 + 0.1 * THREE.MathUtils.clamp(draftFactor, 0, 1),
             );
-
-            if (localFwd > 22.0 && localFwd < 40.0 && closingRate > -1.5 && closingRate < 8.0) {
-              for (let l = 0; l < laneCount; l++) {
-                if (!nearestBlocked[l] && Math.abs(CANDIDATE_LANES[l] - other.lateralOffset) < 2.8) {
-                  s1[l] -= 8.0;
-                }
-              }
-            }
           }
 
-          if (closingRate > -3.0 || localFwd < 22.0) {
+          // Wide early overtaking lane-split for ALL cars ahead (zero bunching or bumper-to-bumper hits!)
+          if (closingRate > -6.0 || localFwd < 30.0) {
             const pred035 = localFwd - closingRate * 0.35;
             const pred075 = localFwd - closingRate * 0.75;
             const pred115 = localFwd - closingRate * 1.15;
             const minPredFwd = Math.max(0.5, Math.min(localFwd, pred035, pred075));
-            const urgency = 1.0 - THREE.MathUtils.clamp((minPredFwd - 1.5) / 42.0, 0, 1);
+            const urgency = 1.0 - THREE.MathUtils.clamp((minPredFwd - 1.5) / 56.0, 0, 1);
 
             for (let l = 0; l < laneCount; l++) {
               const latGap = Math.abs(CANDIDATE_LANES[l] - other.lateralOffset);
-              if (latGap < 4.5) {
-                s1[l] += (4.5 - latGap) * (16.0 + 40.0 * urgency);
+              if (latGap < 6.2) {
+                s1[l] += (6.2 - latGap) * (28.0 + 68.0 * urgency);
               }
-              if (pred115 > 4.0 && pred115 < 55.0 && latGap < 4.2) {
-                s2[l] += (4.2 - latGap) * 12.0;
+              if (pred115 > 4.0 && pred115 < 78.0 && latGap < 5.6) {
+                s2[l] += (5.6 - latGap) * 18.0;
               }
             }
 
-            if (approachingCorner && localFwd < 20.0 && this.profile.aggressiveness > 0.65) {
+            if (localFwd < 36.0 && this.profile.aggressiveness > 0.55) {
               const rivalDefendingInside =
                 Math.sign(other.lateralOffset) === insideApexSide && Math.abs(other.lateralOffset) > 10;
-              const attackDir = rivalDefendingInside ? -insideApexSide : insideApexSide;
+              const openSide = approachingCorner
+                ? rivalDefendingInside
+                  ? -insideApexSide
+                  : insideApexSide
+                : other.lateralOffset >= 0
+                  ? -1
+                  : 1;
               const attackLane = THREE.MathUtils.clamp(
-                other.lateralOffset + attackDir * 6.2,
+                other.lateralOffset + openSide * 7.8,
                 -maxSafeLane,
                 maxSafeLane,
               );
               for (let l = 0; l < laneCount; l++) {
-                if (!nearestBlocked[l] && Math.abs(CANDIDATE_LANES[l] - attackLane) < 4.0) {
-                  s1[l] -= 12.0 * this.profile.aggressiveness;
+                if (!nearestBlocked[l] && Math.abs(CANDIDATE_LANES[l] - attackLane) < 4.5) {
+                  s1[l] -= 18.0 * this.profile.aggressiveness;
                 }
               }
             }
           }
 
-          if (localFwd < 8.6 && Math.abs(localLeft) < 2.25 && other.forwardSpeed < this.state.forwardSpeed) {
-            trafficSlowdownCap = Math.min(trafficSlowdownCap, Math.max(other.forwardSpeed * 0.96, 18.0));
+          // Never brake for other AI cars — AI cars swerve cleanly around at full speed!
+          // Only apply gentle speed-match safety cap if directly dead-ahead of the PLAYER car at very close range.
+          if (
+            other.id === 'player' &&
+            localFwd > 0.5 &&
+            localFwd < 8.0 &&
+            Math.abs(localLeft) < 2.2 &&
+            other.forwardSpeed < this.state.forwardSpeed
+          ) {
+            trafficSlowdownCap = Math.min(trafficSlowdownCap, Math.max(other.forwardSpeed * 0.98, AI_MIN_BASE_SPEED_MS));
           }
-        } else if (localFwd < -1.2 && localFwd > -32.0) {
-          const rivalAttacking = other.forwardSpeed > this.state.forwardSpeed + 1.4;
-          if (rivalAttacking && this.profile.aggressiveness > 0.64 && Math.abs(nearSignedCurv) < 0.14) {
-            const defendLane = insideApexSide * 16.5;
-            for (let l = 0; l < laneCount; l++) {
-              if (!nearestBlocked[l] && Math.abs(CANDIDATE_LANES[l] - defendLane) < 5.5) {
-                s1[l] -= 7.0 * this.profile.aggressiveness;
-              }
-            }
-          }
-
-          if (localFwd > -7.5) {
+        } else if (localFwd <= -1.0 && localFwd > -28.0) {
+          // Strong side-by-side clearance: never cut in front or squeeze alongside another racer
+          if (localFwd > -9.5) {
             for (let l = 0; l < laneCount; l++) {
               const latGap = Math.abs(CANDIDATE_LANES[l] - other.lateralOffset);
-              if (latGap < 3.5) {
-                s1[l] += 26.0;
+              if (latGap < 5.4) {
+                s1[l] += 85.0 * (1.0 - latGap / 5.4);
               }
             }
           }
@@ -745,9 +767,9 @@ export class AIRacer {
     const headingDerivative = (headingError - this.prevHeadingError) / Math.max(clampedDt, 0.005);
     this.prevHeadingError = headingError;
 
-    // Active rear-slip counter-steering
+    // Active rear-slip counter-steering + anti-collision lateral repulsion
     const counterSteer = THREE.MathUtils.clamp(this.state.lateralSpeed * 0.022, -0.18, 0.18);
-    const repulseSteer = THREE.MathUtils.clamp(-immediateLateralRepulse, -0.35, 0.35);
+    const repulseSteer = THREE.MathUtils.clamp(immediateLateralRepulse, -0.45, 0.45);
     const maxWheelSteer = THREE.MathUtils.lerp(0.62, 0.44, speedNorm * 0.6);
     const desiredSteer = THREE.MathUtils.clamp(
       headingError * 1.85 + headingDerivative * 0.052 + counterSteer + repulseSteer,

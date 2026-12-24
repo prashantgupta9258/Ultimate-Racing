@@ -102,6 +102,10 @@ export class RacingEngine {
   private lastPlayerInSlipstream = false;
   private disposed = false;
 
+  // Hard 10-minute maximum gameplay session duration (returns cleanly to Main Menu)
+  private readonly maxSessionMs = 10 * 60 * 1000;
+  private sessionElapsedMs = 0;
+
   // Screen Wake Lock state & unified DPR
   private currentDpr = 1;
   private wakeLockSentinel: { release: () => Promise<void> } | null = null;
@@ -133,7 +137,7 @@ export class RacingEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.16;
+    this.renderer.toneMappingExposure = 1.08;
     this.currentDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.renderer.setPixelRatio(this.currentDpr);
     this.renderer.setSize(width, height);
@@ -145,10 +149,10 @@ export class RacingEngine {
 
     container.appendChild(this.renderer.domElement);
 
-    // 2. Scene, sunlit alpine horizon fog, and rich outdoor + studio PMREM reflection environment
+    // 2. Scene, sunlit alpine horizon fog matching sky dome mist, and rich outdoor + studio PMREM reflection environment
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xc2dff6);
-    this.scene.fog = new THREE.FogExp2(0xd0e4f5, 0.00028);
+    this.scene.background = new THREE.Color(0xc8dff4);
+    this.scene.fog = new THREE.FogExp2(0xd4e5f5, 0.00034);
 
     const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     const roomEnv = new RoomEnvironment();
@@ -184,12 +188,12 @@ export class RacingEngine {
     roomEnv.dispose();
     pmremGenerator.dispose();
 
-    // 3. Crisp golden afternoon sunlight + vibrant sky/meadow hemisphere fill + cool specular rim
-    const hemiLight = new THREE.HemisphereLight(0x8cc8ff, 0x4d5e42, 1.05);
+    // 3. Crisp golden afternoon sunlight + cool azure sky / warm valley bounce contrast
+    const hemiLight = new THREE.HemisphereLight(0x93cbff, 0x45583a, 1.08);
     hemiLight.position.set(0, 180, 0);
     this.scene.add(hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff2da, 2.55);
+    this.sunLight = new THREE.DirectionalLight(0xfff0d4, 2.75);
     this.sunLight.position.set(-90, 130, 80);
     this.sunLight.castShadow = enableShadows;
     // Tight +/-22m frustum at 512x512 matches 8.6cm texel crispness of 1024x1024 @ +/-42m at 1/4th GPU bandwidth!
@@ -412,6 +416,7 @@ export class RacingEngine {
     this.isNewPersonalBest = false;
     this.lapBannerText = null;
     this.lapBannerTimer = 0;
+    this.sessionElapsedMs = 0;
 
     this.raceManager.setRaceMode(this.raceMode);
     const hasCountdown = this.raceManager.startCountdown();
@@ -433,6 +438,7 @@ export class RacingEngine {
   }
 
   public returnToMenu(): void {
+    this.sessionElapsedMs = 0;
     this.raceManager.cancelCountdown();
     this.raceManager.setRaceMode(this.raceMode);
     this.carModel.syncWithPhysics(this.physics.state);
@@ -549,6 +555,16 @@ export class RacingEngine {
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
 
     const isPlaying = this.phase === 'playing';
+
+    // 0. Enforce 10-minute maximum session limit -> return cleanly to default Main Menu
+    if (this.phase === 'playing' || this.phase === 'paused' || this.phase === 'finished') {
+      this.sessionElapsedMs += dt * 1000;
+      if (this.sessionElapsedMs >= this.maxSessionMs) {
+        this.returnToMenu();
+        this.scheduleNextFrame();
+        return;
+      }
+    }
 
     // 1. Advance start countdown (Grand Prix & Time Trial only)
     const countdown = this.raceManager.advanceCountdown(dt, isPlaying);

@@ -201,16 +201,16 @@ export function GarageScreen({
     draft.caliperColor !== initialCustomization.caliperColor;
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col sm:flex-row pointer-events-none">
-      {/* Left Docked Customization Panel (Top drawer on portrait mobile) */}
-      <aside className="pointer-events-auto w-full sm:w-[348px] md:w-[376px] max-h-[50dvh] sm:max-h-full sm:h-full bg-[#0b0e14]/94 border-b sm:border-b-0 sm:border-r border-white/14 flex flex-col shrink-0">
+    <div className="fixed inset-0 z-20 flex flex-row pointer-events-none overflow-hidden">
+      {/* Left Docked Customization Panel */}
+      <aside className="pointer-events-auto w-[268px] sm:w-[320px] md:w-[368px] h-full bg-[#0b0e14]/94 border-r border-white/14 flex flex-col shrink-0">
         {/* Panel Header */}
-        <div className="px-6 py-4 border-b border-white/12 flex items-center justify-between gap-3 shrink-0">
-          <div>
-            <div className="text-[11px] font-semibold tracking-wider text-[#ef4444]">
+        <div className="px-4 py-2.5 sm:px-5 sm:py-3.5 border-b border-white/12 flex items-center justify-between gap-2 shrink-0">
+          <div className="min-w-0">
+            <div className="text-[10px] font-semibold tracking-wider text-[#ef4444]">
               VEHICLE GARAGE
             </div>
-            <h1 className="font-display italic font-bold text-2xl leading-tight text-white">
+            <h1 className="font-display italic font-bold text-lg sm:text-2xl leading-tight text-white truncate">
               APEX GT CUSTOMIZER
             </h1>
           </div>
@@ -219,7 +219,7 @@ export function GarageScreen({
             type="button"
             onClick={handleResetDefault}
             title="Reset to default GT Red Edition"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-white/6 hover:bg-white/12 border border-white/12 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:text-white bg-white/6 hover:bg-white/12 border border-white/12 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset</span>
@@ -227,7 +227,7 @@ export function GarageScreen({
         </div>
 
         {/* Scrollable Customization Controls */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 sm:px-5 sm:py-4 space-y-4 sm:space-y-5">
           {/* Section 1: Vehicle Presets */}
           <section>
             <div className="flex items-center justify-between mb-2.5">
@@ -432,19 +432,19 @@ export function GarageScreen({
         </div>
 
         {/* Footer Actions: BACK & APPLY */}
-        <div className="px-6 py-4 border-t border-white/12 bg-[#080b11]/90 shrink-0">
+        <div className="px-4 py-2.5 sm:px-5 sm:py-3.5 border-t border-white/12 bg-[#080b11]/90 shrink-0">
           {justApplied && (
-            <div className="mb-2.5 flex items-center gap-1.5 text-xs font-medium text-emerald-400">
+            <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-emerald-400">
               <Check className="w-3.5 h-3.5" />
               <span>Car configuration saved and applied.</span>
             </div>
           )}
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onBack}
-              className="inline-flex items-center justify-center gap-2 px-4 py-3 bg-white/8 hover:bg-white/14 text-slate-100 text-sm font-medium rounded-lg border border-white/14 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-white/8 hover:bg-white/14 text-slate-100 text-xs sm:text-sm font-medium rounded-lg border border-white/14 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>BACK</span>
@@ -453,7 +453,7 @@ export function GarageScreen({
             <button
               type="button"
               onClick={handleApply}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#dc2626] hover:bg-[#ef4444] active:scale-[0.98] text-white font-display font-bold text-base tracking-wider rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#dc2626] hover:bg-[#ef4444] active:scale-[0.98] text-white font-display font-bold text-sm sm:text-base tracking-wider rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0"
             >
               <Check className="w-4 h-4" />
               <span>{hasUnsavedChanges ? 'APPLY' : justApplied ? 'APPLIED' : 'APPLY'}</span>

@@ -208,11 +208,12 @@ export function createStartFinishTexture(maxAnisotropy: number): THREE.CanvasTex
 }
 
 /**
- * Sunlit European/Alpine hillside grass texture with rich organic meadow tones & soil speckles.
+ * Sunlit European/Alpine hillside grass texture with rich multi-octave meadow tones,
+ * sunlit olive-gold patches, cool emerald shade, and subtle earth/clover micro-detail.
  */
 export function createGrassTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(512, 512);
-  ctx.fillStyle = '#4c7738';
+  ctx.fillStyle = '#486e35';
   ctx.fillRect(0, 0, 512, 512);
 
   let seed = 4242;
@@ -221,19 +222,42 @@ export function createGrassTexture(maxAnisotropy: number): THREE.CanvasTexture {
     return (seed - 1) / 2147483646;
   };
 
-  // Broad sunlit meadow & golden-olive grass patches
+  // Large soft macro-variation sweeps to break up tiling at high speeds
+  for (let i = 0; i < 64; i++) {
+    const x = rand() * 512;
+    const y = rand() * 512;
+    const r = 64 + rand() * 110;
+    const grad = ctx.createRadialGradient(x, y, 8, x, y, r);
+    const tone = rand();
+    if (tone < 0.4) {
+      grad.addColorStop(0, 'rgba(132, 152, 68, 0.24)'); // sunlit olive-gold meadow
+    } else if (tone < 0.78) {
+      grad.addColorStop(0, 'rgba(34, 68, 30, 0.26)'); // deep emerald valley shade
+    } else {
+      grad.addColorStop(0, 'rgba(118, 100, 66, 0.16)'); // warm dry earth undertone
+    }
+    grad.addColorStop(1, 'rgba(72, 110, 53, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Medium meadow & clover patches
   for (let i = 0; i < 280; i++) {
     const x = rand() * 512;
     const y = rand() * 512;
-    const r = 16 + rand() * 54;
+    const r = 14 + rand() * 44;
     const grad = ctx.createRadialGradient(x, y, 2, x, y, r);
     const tone = rand();
-    if (tone < 0.35) {
-      grad.addColorStop(0, 'rgba(122, 152, 62, 0.28)'); // warm sunlit grass
-    } else if (tone < 0.72) {
-      grad.addColorStop(0, 'rgba(42, 78, 34, 0.28)'); // lush deep shadow grass
+    if (tone < 0.34) {
+      grad.addColorStop(0, 'rgba(128, 158, 66, 0.28)'); // warm sunlit grass
+    } else if (tone < 0.7) {
+      grad.addColorStop(0, 'rgba(40, 76, 33, 0.28)'); // lush shadow turf
+    } else if (tone < 0.9) {
+      grad.addColorStop(0, 'rgba(112, 98, 64, 0.19)'); // dry earth/straw
     } else {
-      grad.addColorStop(0, 'rgba(116, 102, 68, 0.18)'); // dry earth undertone
+      grad.addColorStop(0, 'rgba(84, 128, 56, 0.24)'); // fresh clover patch
     }
     grad.addColorStop(1, 'rgba(66, 107, 54, 0)');
     ctx.fillStyle = grad;
@@ -242,13 +266,14 @@ export function createGrassTexture(maxAnisotropy: number): THREE.CanvasTexture {
     ctx.fill();
   }
 
-  // Fine organic grass blades & wildflowers
-  for (let i = 0; i < 18000; i++) {
+  // Fine organic grass blades & subtle soil speckles
+  for (let i = 0; i < 20000; i++) {
     const x = rand() * 512;
     const y = rand() * 512;
-    const g = 92 + Math.floor(rand() * 54);
-    ctx.fillStyle = `rgb(${Math.floor(g * 0.66)}, ${g}, ${Math.floor(g * 0.44)})`;
-    ctx.fillRect(x, y, 2, 4);
+    const g = 86 + Math.floor(rand() * 58);
+    const warm = rand() > 0.72 ? 12 : 0;
+    ctx.fillStyle = `rgb(${Math.floor(g * 0.67) + warm}, ${g}, ${Math.floor(g * 0.42)})`;
+    ctx.fillRect(x, y, 2, 3 + (rand() > 0.6 ? 1 : 0));
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -514,68 +539,91 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Crisp sunlit motorsport sky dome with deep sapphire zenith, glowing afternoon sun corona,
- * layered volumetric-style cumulus clouds, and warm golden atmospheric horizon haze.
+ * Crisp sunlit motorsport sky dome with Rayleigh alpine afternoon gradient,
+ * glowing sun disk & Mie scattering halo, cirrus wisps, layered cumulus clouds,
+ * and misty horizon matching scene.fog (#d4e5f5).
  */
 export function createSkyDomeTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(1024, 512);
   const skyGrad = ctx.createLinearGradient(0, 0, 0, 512);
-  skyGrad.addColorStop(0.0, '#0f3d7a'); // deep crystal zenith
-  skyGrad.addColorStop(0.24, '#246ab8'); // vibrant azure upper sky
-  skyGrad.addColorStop(0.43, '#72b4e8'); // bright alpine mid sky
-  skyGrad.addColorStop(0.51, '#d6e9f8'); // luminous horizon mist
-  skyGrad.addColorStop(0.56, '#f9e1c2'); // warm golden horizon sun-glow
-  skyGrad.addColorStop(1.0, '#78967c'); // grounded valley bounce
+  skyGrad.addColorStop(0.0, '#0b356e'); // deep Rayleigh alpine zenith
+  skyGrad.addColorStop(0.22, '#1d64b3'); // vivid cobalt upper sky
+  skyGrad.addColorStop(0.42, '#6eb2ea'); // crisp afternoon mid sky
+  skyGrad.addColorStop(0.51, '#d4e5f5'); // atmospheric mist matching scene.fog
+  skyGrad.addColorStop(0.56, '#f7dec0'); // warm golden horizon bounce
+  skyGrad.addColorStop(1.0, '#728b78'); // grounded valley bounce
 
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, 1024, 512);
 
-  // Radiant sunlit golden corona
+  // Mie scattering halo & crisp afternoon sun disk
   const sunX = 240;
-  const sunY = 224;
-  const sunGrad = ctx.createRadialGradient(sunX, sunY, 6, sunX, sunY, 210);
-  sunGrad.addColorStop(0, 'rgba(255, 255, 245, 1.0)');
-  sunGrad.addColorStop(0.12, 'rgba(255, 244, 206, 0.85)');
-  sunGrad.addColorStop(0.36, 'rgba(255, 224, 174, 0.34)');
-  sunGrad.addColorStop(0.7, 'rgba(254, 215, 170, 0.1)');
-  sunGrad.addColorStop(1, 'rgba(254, 215, 170, 0)');
-  ctx.fillStyle = sunGrad;
-  ctx.fillRect(sunX - 220, sunY - 220, 440, 440);
+  const sunY = 216;
+  const mieGrad = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 240);
+  mieGrad.addColorStop(0.0, 'rgba(255, 255, 246, 1.0)');
+  mieGrad.addColorStop(0.05, 'rgba(255, 250, 224, 0.96)');
+  mieGrad.addColorStop(0.14, 'rgba(255, 236, 192, 0.62)');
+  mieGrad.addColorStop(0.38, 'rgba(255, 220, 168, 0.24)');
+  mieGrad.addColorStop(0.72, 'rgba(254, 214, 174, 0.08)');
+  mieGrad.addColorStop(1.0, 'rgba(254, 214, 174, 0)');
+  ctx.fillStyle = mieGrad;
+  ctx.fillRect(sunX - 245, sunY - 245, 490, 490);
 
-  // Layered sunlit cumulus cloud banks (bright white tops, soft cool-grey undersides)
+  // High-altitude wispy cirrus streaks
   let seed = 9001;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
-  for (let i = 0; i < 58; i++) {
+  for (let i = 0; i < 24; i++) {
     const cx = rand() * 1024;
-    const cy = 96 + rand() * 148;
-    const rx = 42 + rand() * 108;
-    const ry = 10 + rand() * 20;
-    const alpha = 0.12 + rand() * 0.24;
-
-    // Subtle cool underside
+    const cy = 44 + rand() * 115;
+    const rx = 85 + rand() * 165;
+    const ry = 2.5 + rand() * 4.5;
+    const alpha = 0.05 + rand() * 0.09;
     ctx.save();
-    ctx.translate(cx, cy + ry * 0.28);
+    ctx.translate(cx, cy);
+    ctx.rotate((rand() - 0.5) * 0.08);
+    ctx.scale(1, ry / rx);
+    const wg = ctx.createRadialGradient(0, 0, 2, 0, 0, rx);
+    wg.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+    wg.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = wg;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Layered sunlit cumulus cloud banks (bright cream tops, soft cool-blue undersides)
+  for (let i = 0; i < 72; i++) {
+    const cx = rand() * 1024;
+    const cy = 104 + rand() * 144;
+    const rx = 44 + rand() * 112;
+    const ry = 10 + rand() * 22;
+    const alpha = 0.14 + rand() * 0.28;
+
+    // Cool atmospheric underside
+    ctx.save();
+    ctx.translate(cx, cy + ry * 0.34);
     ctx.scale(1, (ry * 0.72) / rx);
     const shadowG = ctx.createRadialGradient(0, 0, 4, 0, 0, rx);
-    shadowG.addColorStop(0, `rgba(176, 198, 224, ${alpha * 0.72})`);
-    shadowG.addColorStop(1, 'rgba(176, 198, 224, 0)');
+    shadowG.addColorStop(0, `rgba(154, 179, 212, ${alpha * 0.78})`);
+    shadowG.addColorStop(1, 'rgba(154, 179, 212, 0)');
     ctx.fillStyle = shadowG;
     ctx.beginPath();
     ctx.arc(0, 0, rx, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // Sunlit white upper puff
+    // Warm sunlit upper puff
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(1, ry / rx);
     const cg = ctx.createRadialGradient(0, 0, 4, 0, 0, rx);
-    cg.addColorStop(0, `rgba(255, 253, 248, ${alpha})`);
-    cg.addColorStop(0.65, `rgba(255, 250, 242, ${alpha * 0.45})`);
-    cg.addColorStop(1, 'rgba(255, 253, 248, 0)');
+    cg.addColorStop(0, `rgba(255, 253, 246, ${alpha})`);
+    cg.addColorStop(0.62, `rgba(255, 249, 240, ${alpha * 0.48})`);
+    cg.addColorStop(1, 'rgba(255, 253, 246, 0)');
     ctx.fillStyle = cg;
     ctx.beginPath();
     ctx.arc(0, 0, rx, 0, Math.PI * 2);
@@ -583,10 +631,62 @@ export function createSkyDomeTexture(): THREE.CanvasTexture {
     ctx.restore();
   }
 
+  // Horizon mist band so sky transitions seamlessly into alpine peaks and fog
+  const mistGrad = ctx.createLinearGradient(0, 224, 0, 272);
+  mistGrad.addColorStop(0, 'rgba(212, 229, 245, 0)');
+  mistGrad.addColorStop(0.6, 'rgba(212, 229, 245, 0.38)');
+  mistGrad.addColorStop(1, 'rgba(212, 229, 245, 0)');
+  ctx.fillStyle = mistGrad;
+  ctx.fillRect(0, 224, 1024, 48);
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+/**
+ * Soft layered translucent cream-white cloud sprite texture for the instanced high-altitude cloud canopy.
+ */
+export function createCloudPuffTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  ctx.clearRect(0, 0, 256, 256);
+
+  const puffs: Array<[number, number, number, number]> = [
+    [128, 128, 88, 0.56],
+    [82, 134, 64, 0.46],
+    [174, 132, 66, 0.44],
+    [108, 106, 56, 0.42],
+    [152, 110, 58, 0.42],
+    [128, 148, 62, 0.3],
+  ];
+
+  // Subtle cool-blue base shadow layer
+  for (const [x, y, r, a] of puffs) {
+    const sg = ctx.createRadialGradient(x, y + 10, 4, x, y + 10, r);
+    sg.addColorStop(0, `rgba(182, 202, 226, ${a * 0.45})`);
+    sg.addColorStop(1, 'rgba(182, 202, 226, 0)');
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.arc(x, y + 10, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Sunlit cream-white top puffs
+  for (const [x, y, r, a] of puffs) {
+    const grad = ctx.createRadialGradient(x, y - 4, 4, x, y - 4, r);
+    grad.addColorStop(0, `rgba(255, 254, 249, ${a})`);
+    grad.addColorStop(0.55, `rgba(250, 248, 242, ${a * 0.52})`);
+    grad.addColorStop(1, 'rgba(255, 254, 249, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y - 4, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 

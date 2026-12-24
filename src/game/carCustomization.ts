@@ -253,6 +253,18 @@ export const CONTROLLER_MODE_OPTIONS: ControllerModeOption[] = [
     description: 'Tilt device to steer with automatic acceleration & brake',
   },
   {
+    id: 'tilt',
+    label: 'Tilt Control',
+    shortLabel: 'Tilt',
+    description: 'Tilt device to steer with manual gas, brake, drift & boost pedals',
+  },
+  {
+    id: 'motion',
+    label: 'Motion Control',
+    shortLabel: 'Motion',
+    description: 'Accelerometer motion steering & pitch tilt assist with manual pedals',
+  },
+  {
     id: 'external_gamepad',
     label: 'External Gamepad',
     shortLabel: 'Gamepad',

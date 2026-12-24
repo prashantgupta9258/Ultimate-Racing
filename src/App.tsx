@@ -290,12 +290,14 @@ export default function App() {
         </div>
       )}
 
-      {/* Clean Main Menu Overlay (Game Name, Description, PLAY, GARAGE, RACE MODES only) */}
+      {/* Clean Main Menu Overlay (Game Name, Description, PLAY, GARAGE, RACE MODES, CONTROLS) */}
       {phase === 'menu' && !webglError && (
         <StartScreen
+          controllerMode={telemetry.controllerMode}
           onPlay={handlePlay}
           onOpenGarage={handleOpenGarage}
           onOpenRaceModes={handleOpenRaceModes}
+          onOpenControllerPicker={handleOpenControllerPicker}
         />
       )}
 
@@ -352,7 +354,7 @@ export default function App() {
         />
       )}
 
-      {/* 7-Controller & Audio Setup Modal */}
+      {/* 9-Controller & Audio Setup Modal */}
       {showControllerModal && !webglError && (
         <ControllerSettingsModal
           controllerMode={telemetry.controllerMode}

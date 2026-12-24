@@ -1,7 +1,6 @@
 import { Award, Gamepad2, Home, Play, RotateCcw, Timer, Trophy } from 'lucide-react';
 import type { RaceMode, RaceTelemetry } from '../game/types';
 import { formatOrdinal, formatRaceTime } from '../utils/formatTime';
-import { PWAInstallButton } from './PWAInstallButton';
 
 interface PauseModalProps {
   raceMode: RaceMode;
@@ -33,8 +32,8 @@ export function PauseModal({
         : 'Restart Race';
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#080b11]/78 p-4">
-      <div className="w-full max-w-sm bg-[#0f141e] border border-white/15 rounded-xl p-6 sm:p-7 shadow-2xl">
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#080b11]/78 p-3">
+      <div className="w-full max-w-sm max-h-[94dvh] overflow-y-auto bg-[#0f141e] border border-white/15 rounded-xl p-4 sm:p-6 shadow-2xl">
         <h2 className="font-display italic font-bold text-3xl tracking-tight text-white">
           {title}
         </h2>
@@ -70,8 +69,6 @@ export function PauseModal({
             <span>{restartLabel}</span>
           </button>
 
-          <PWAInstallButton />
-
           <button
             type="button"
             onClick={onMainMenu}
@@ -95,8 +92,8 @@ interface FinishModalProps {
 export function FinishModal({ telemetry, onRestart, onMainMenu }: FinishModalProps) {
   if (telemetry.raceMode === 'time_trial') {
     return (
-      <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#080b11]/82 p-4">
-        <div className="w-full max-w-lg bg-[#0f141e] border border-white/15 rounded-xl p-7 shadow-2xl">
+      <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#080b11]/82 p-3">
+        <div className="w-full max-w-lg max-h-[94dvh] overflow-y-auto bg-[#0f141e] border border-white/15 rounded-xl p-5 sm:p-6 shadow-2xl">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 text-amber-400">
               <Timer className="w-5 h-5" />
@@ -189,8 +186,8 @@ export function FinishModal({ telemetry, onRestart, onMainMenu }: FinishModalPro
       : `FINISHED ${telemetry.position}${formatOrdinal(telemetry.position)} PLACE`;
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#080b11]/82 p-4">
-      <div className="w-full max-w-lg bg-[#0f141e] border border-white/15 rounded-xl p-7 shadow-2xl">
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#080b11]/82 p-3">
+      <div className="w-full max-w-lg max-h-[94dvh] overflow-y-auto bg-[#0f141e] border border-white/15 rounded-xl p-5 sm:p-6 shadow-2xl">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-amber-400">
             <Trophy className="w-5 h-5" />

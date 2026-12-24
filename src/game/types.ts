@@ -11,6 +11,8 @@ export type ControllerMode =
   | 'classic_inverted'
   | 'auto_accelerate'
   | 'auto_accelerate_tilt'
+  | 'tilt'
+  | 'motion'
   | 'external_gamepad'
   | 'steering_wheel'
   | 'joystick';
