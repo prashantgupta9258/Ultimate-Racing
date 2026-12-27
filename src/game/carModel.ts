@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CarAppearanceOptions, CarDimensions, CarPhysicsState } from './types';
-import { createContactShadowTexture, createLicensePlateTexture } from './textures';
+import {
+  createCarbonWeaveTextures,
+  createContactShadowTexture,
+  createLicensePlateTexture,
+} from './textures';
 
 interface WheelAssembly {
   steerPivot: THREE.Group;
@@ -62,7 +66,7 @@ interface SharedCarAssets {
   };
   materials: {
     carbonMat: THREE.MeshStandardMaterial;
-    glassMat: THREE.MeshPhysicalMaterial;
+    glassMat: THREE.MeshStandardMaterial;
     chromeMat: THREE.MeshStandardMaterial;
     alloyRimMat: THREE.MeshStandardMaterial;
     tireMat: THREE.MeshStandardMaterial;
@@ -74,6 +78,11 @@ interface SharedCarAssets {
   };
   shadowTex: THREE.CanvasTexture;
   plateTex: THREE.CanvasTexture;
+  carbonMaps: {
+    map: THREE.CanvasTexture;
+    normalMap: THREE.DataTexture;
+    roughnessMap: THREE.CanvasTexture;
+  };
 }
 
 const CAR_WHEEL_RADIUS = 0.36;
@@ -86,12 +95,15 @@ function bakePart(
 ): THREE.BufferGeometry {
   const g = source.index ? source.toNonIndexed() : source.clone();
   for (const attrName of Object.keys(g.attributes)) {
-    if (attrName !== 'position' && attrName !== 'normal') {
+    if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
       g.deleteAttribute(attrName);
     }
   }
   if (!g.attributes.normal) {
     g.computeVertexNormals();
+  }
+  if (!g.attributes.uv && g.attributes.position) {
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
   }
   if (pos || rot) {
     const m = new THREE.Matrix4();
@@ -198,6 +210,7 @@ function acquireSharedCarAssets(): SharedCarAssets {
 
   const shadowTex = createContactShadowTexture();
   const plateTex = createLicensePlateTexture();
+  const carbonMaps = createCarbonWeaveTextures(4);
 
   // Afterburner nitrous flame cones pointing backward (-Z) from the exhaust tips
   const boostFlameOuterGeo = new THREE.ConeGeometry(0.11, 1.05, 10, 1, true);
@@ -379,41 +392,43 @@ function acquireSharedCarAssets(): SharedCarAssets {
     },
     materials: {
       carbonMat: new THREE.MeshStandardMaterial({
-        color: 0x161920,
-        roughness: 0.38,
-        metalness: 0.42,
-        envMapIntensity: 1.15,
+        color: 0xffffff,
+        map: carbonMaps.map,
+        normalMap: carbonMaps.normalMap,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughnessMap: carbonMaps.roughnessMap,
+        roughness: 0.68,
+        metalness: 0.14,
+        envMapIntensity: 0,
       }),
-      glassMat: new THREE.MeshPhysicalMaterial({
-        color: 0x09131f,
-        metalness: 0.18,
-        roughness: 0.04,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
-        reflectivity: 1.0,
-        envMapIntensity: 1.85,
+      glassMat: new THREE.MeshStandardMaterial({
+        color: 0x162436,
+        metalness: 0.08,
+        roughness: 0.38,
+        envMapIntensity: 0,
       }),
       chromeMat: new THREE.MeshStandardMaterial({
-        color: 0xf1f5f9,
-        metalness: 0.96,
-        roughness: 0.1,
-        envMapIntensity: 1.65,
+        color: 0xe2e8f0,
+        metalness: 0.28,
+        roughness: 0.35,
+        envMapIntensity: 0,
       }),
       alloyRimMat: new THREE.MeshStandardMaterial({
         color: 0xdbe4ef,
-        metalness: 0.9,
-        roughness: 0.18,
-        envMapIntensity: 1.45,
+        metalness: 0.28,
+        roughness: 0.38,
+        envMapIntensity: 0,
       }),
       tireMat: new THREE.MeshStandardMaterial({
         color: 0x16181c,
-        roughness: 0.86,
-        metalness: 0.05,
+        roughness: 0.9,
+        metalness: 0.02,
       }),
       headlightMat: new THREE.MeshStandardMaterial({
         color: 0xf0f9ff,
         emissive: 0xdbeafe,
-        emissiveIntensity: 2.5,
+        emissiveIntensity: 3.2,
+        toneMapped: false,
         roughness: 0.1,
       }),
       shadowMat: new THREE.MeshBasicMaterial({
@@ -428,17 +443,19 @@ function acquireSharedCarAssets(): SharedCarAssets {
         metalness: 0.15,
       }),
       boostFlameOuterMat: new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
+        color: new THREE.Color(0x38bdf8).multiplyScalar(2.2),
+        toneMapped: false,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.88,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
       }),
       boostFlameCoreMat: new THREE.MeshBasicMaterial({
-        color: 0xe0f2fe,
+        color: new THREE.Color(0xe0f2fe).multiplyScalar(3.2),
+        toneMapped: false,
         transparent: true,
-        opacity: 0.95,
+        opacity: 0.96,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -446,6 +463,7 @@ function acquireSharedCarAssets(): SharedCarAssets {
     },
     shadowTex,
     plateTex,
+    carbonMaps,
   };
 
   return sharedAssets;
@@ -464,6 +482,9 @@ function releaseSharedCarAssets(): void {
   }
   sharedAssets.shadowTex.dispose();
   sharedAssets.plateTex.dispose();
+  sharedAssets.carbonMaps.map.dispose();
+  sharedAssets.carbonMaps.normalMap.dispose();
+  sharedAssets.carbonMaps.roughnessMap.dispose();
   sharedAssets = null;
 }
 
@@ -488,8 +509,8 @@ export class PlayerCarModel {
   private readonly bodyGroup = new THREE.Group();
   private readonly boostFlamesGroup = new THREE.Group();
   private readonly wheels: WheelAssembly[] = [];
-  private readonly paintMat: THREE.MeshPhysicalMaterial;
-  private readonly stripeMat: THREE.MeshPhysicalMaterial;
+  private readonly paintMat: THREE.MeshStandardMaterial;
+  private readonly stripeMat: THREE.MeshStandardMaterial;
   private readonly caliperMat: THREE.MeshStandardMaterial;
   private readonly taillightMat: THREE.MeshStandardMaterial;
   private readonly reverseLightMat: THREE.MeshStandardMaterial;
@@ -507,37 +528,33 @@ export class PlayerCarModel {
 
     const assets = acquireSharedCarAssets();
 
-    // Per-car glossy showroom clearcoat metallic paint & reactive LED lighting
-    this.paintMat = new THREE.MeshPhysicalMaterial({
+    // Per-car clean non-reflective metallic paint & reactive LED lighting
+    this.paintMat = new THREE.MeshStandardMaterial({
       color: bodyColor,
-      metalness: 0.72,
-      roughness: 0.16,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.05,
-      reflectivity: 1.0,
-      envMapIntensity: 1.65,
+      metalness: 0.18,
+      roughness: 0.44,
+      envMapIntensity: 0,
     });
 
-    this.stripeMat = new THREE.MeshPhysicalMaterial({
+    this.stripeMat = new THREE.MeshStandardMaterial({
       color: stripeColor,
-      metalness: 0.24,
-      roughness: 0.2,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.07,
-      envMapIntensity: 1.35,
+      metalness: 0.12,
+      roughness: 0.48,
+      envMapIntensity: 0,
     });
 
     this.caliperMat = new THREE.MeshStandardMaterial({
       color: caliperColor,
-      roughness: 0.3,
-      metalness: 0.62,
-      envMapIntensity: 1.2,
+      roughness: 0.42,
+      metalness: 0.22,
+      envMapIntensity: 0,
     });
 
     this.taillightMat = new THREE.MeshStandardMaterial({
       color: 0xff1e27,
       emissive: 0xff111c,
-      emissiveIntensity: 1.5,
+      emissiveIntensity: 1.6,
+      toneMapped: false,
       roughness: 0.14,
     });
 
@@ -545,6 +562,7 @@ export class PlayerCarModel {
       color: 0xf8fafc,
       emissive: 0xffffff,
       emissiveIntensity: 0.0,
+      toneMapped: false,
       roughness: 0.2,
     });
 
@@ -694,9 +712,9 @@ export class PlayerCarModel {
       w.spinGroup.rotation.x = state.wheelSpinAngle;
     }
 
-    const targetBrakeIntensity = state.isBraking || state.isHandbraking ? 4.4 : 1.35;
+    const targetBrakeIntensity = state.isBraking || state.isHandbraking ? 4.8 : 1.55;
     this.taillightMat.emissiveIntensity = targetBrakeIntensity;
-    this.reverseLightMat.emissiveIntensity = state.isReversing ? 3.0 : 0.0;
+    this.reverseLightMat.emissiveIntensity = state.isReversing ? 3.4 : 0.0;
 
     // Animated quad nitrous afterburner flames when Speed Booster is firing
     const boosting = Boolean(state.isBoosting);
@@ -762,11 +780,14 @@ export class InstancedAICarBatch {
   private readonly _quat = new THREE.Quaternion();
   private readonly _scale = new THREE.Vector3(1, 1, 1);
   private readonly _euler = new THREE.Euler(0, 0, 0, 'YXZ');
-  private readonly _brakeOnColor = new THREE.Color(0xff4d4d);
-  private readonly _brakeOffColor = new THREE.Color(0xb91c1c);
+  private readonly _brakeOnColor = new THREE.Color().setRGB(3.6, 0.3, 0.25);
+  private readonly _brakeOffColor = new THREE.Color().setRGB(1.35, 0.11, 0.11);
+  private readonly _prevBraking: Uint8Array;
+  private _brakeColorDirty = false;
 
   constructor(appearances: Array<{ bodyColor: number; stripeColor: number }>) {
     this.count = appearances.length;
+    this._prevBraking = new Uint8Array(this.count);
     this.group.name = 'InstancedAICarBatch';
 
     const assets = acquireSharedCarAssets();
@@ -845,47 +866,49 @@ export class InstancedAICarBatch {
     }
     const rimGeo = mergeBakedParts(rimParts);
 
-    // Glossy high-reflectance Standard materials for crisp, lifelike 29-car grid at 60–120 FPS
+    // Clean non-reflective Standard materials for crisp 29-car grid shading
     const bodyMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      metalness: 0.68,
-      roughness: 0.18,
-      envMapIntensity: 1.55,
+      metalness: 0.18,
+      roughness: 0.44,
+      envMapIntensity: 0,
     });
     const stripeMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      metalness: 0.24,
-      roughness: 0.22,
-      envMapIntensity: 1.3,
+      metalness: 0.12,
+      roughness: 0.48,
+      envMapIntensity: 0,
     });
     const glassMat = new THREE.MeshStandardMaterial({
-      color: 0x09131f,
-      metalness: 0.88,
-      roughness: 0.08,
-      envMapIntensity: 1.75,
+      color: 0x162436,
+      metalness: 0.08,
+      roughness: 0.38,
+      envMapIntensity: 0,
     });
     const carbonMat = new THREE.MeshStandardMaterial({
       color: 0x161920,
-      metalness: 0.36,
-      roughness: 0.4,
-      envMapIntensity: 1.1,
+      metalness: 0.14,
+      roughness: 0.68,
+      envMapIntensity: 0,
     });
     const headlightMat = new THREE.MeshBasicMaterial({
-      color: 0xe0f2fe,
+      color: new THREE.Color(0xe0f2fe).multiplyScalar(2.4),
+      toneMapped: false,
     });
     const taillightMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
+      toneMapped: false,
     });
     const tireMat = new THREE.MeshStandardMaterial({
       color: 0x16181c,
-      roughness: 0.86,
-      metalness: 0.05,
+      roughness: 0.9,
+      metalness: 0.02,
     });
     const rimMat = new THREE.MeshStandardMaterial({
       color: 0xdbe4ef,
-      metalness: 0.9,
-      roughness: 0.18,
-      envMapIntensity: 1.4,
+      metalness: 0.28,
+      roughness: 0.38,
+      envMapIntensity: 0,
     });
 
     this.disposableGeometries.push(
@@ -978,10 +1001,15 @@ export class InstancedAICarBatch {
     this.headlightInst.setMatrixAt(index, this._bodyWorldMat);
     this.taillightInst.setMatrixAt(index, this._bodyWorldMat);
 
-    this.taillightInst.setColorAt(
-      index,
-      state.isBraking || state.isHandbraking ? this._brakeOnColor : this._brakeOffColor,
-    );
+    const brakingNow = state.isBraking || state.isHandbraking ? 1 : 0;
+    if (this._prevBraking[index] !== brakingNow) {
+      this._prevBraking[index] = brakingNow;
+      this.taillightInst.setColorAt(
+        index,
+        brakingNow ? this._brakeOnColor : this._brakeOffColor,
+      );
+      this._brakeColorDirty = true;
+    }
 
     // 3. Ground contact shadow
     this._shadowWorldMat.multiplyMatrices(this._rootMat, this._shadowLocalMat);
@@ -1014,7 +1042,10 @@ export class InstancedAICarBatch {
     this.carbonInst.instanceMatrix.needsUpdate = true;
     this.headlightInst.instanceMatrix.needsUpdate = true;
     this.taillightInst.instanceMatrix.needsUpdate = true;
-    if (this.taillightInst.instanceColor) this.taillightInst.instanceColor.needsUpdate = true;
+    if (this._brakeColorDirty && this.taillightInst.instanceColor) {
+      this.taillightInst.instanceColor.needsUpdate = true;
+      this._brakeColorDirty = false;
+    }
     this.shadowInst.instanceMatrix.needsUpdate = true;
     this.tireInst.instanceMatrix.needsUpdate = true;
     this.rimInst.instanceMatrix.needsUpdate = true;

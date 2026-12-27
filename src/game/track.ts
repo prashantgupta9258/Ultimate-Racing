@@ -10,7 +10,9 @@ import {
   createAsphaltTextures,
   createBannerTexture,
   createBarrierTexture,
+  createBrakingBoardTexture,
   createChevronTexture,
+  createConcreteNormalTexture,
   createCurbTexture,
   createSlowBoosterPadTexture,
   createSpeedBoosterPadTexture,
@@ -483,11 +485,14 @@ export class RaceTrack {
   private buildTrackMeshes(maxAnisotropy: number): void {
     const {
       map: asphaltMap,
+      normalMap: asphaltNormal,
       bumpMap: asphaltBump,
       roughnessMap: asphaltRoughness,
     } = createAsphaltTextures(maxAnisotropy);
     const curbTex = createCurbTexture(maxAnisotropy);
     const barrierTex = createBarrierTexture(maxAnisotropy);
+    const concreteNormal = createConcreteNormalTexture(maxAnisotropy);
+    concreteNormal.repeat.set(2, 1);
     const startFinishTex = createStartFinishTexture(maxAnisotropy);
     const gantryBannerTex = createBannerTexture(
       'ULTIMATE RACING',
@@ -502,9 +507,11 @@ export class RaceTrack {
     asphaltBump.dispose();
     this.disposableTextures.push(
       asphaltMap,
+      asphaltNormal,
       asphaltRoughness,
       curbTex,
       barrierTex,
+      concreteNormal,
       startFinishTex,
       gantryBannerTex,
       chevronTex,
@@ -512,7 +519,7 @@ export class RaceTrack {
       slowPadTex,
     );
 
-    // 1. Main 4X wide (68m) sunlit asphalt road ribbon with specular racing-groove sheen
+    // 1. Main 4X wide (68m) sunlit asphalt road ribbon with tangent-space normal & roughness PBR maps
     const roadGeo = this.createRibbonGeometry(
       -this.roadHalfWidth,
       this.roadHalfWidth,
@@ -522,10 +529,12 @@ export class RaceTrack {
     );
     const roadMat = new THREE.MeshStandardMaterial({
       map: asphaltMap,
+      normalMap: asphaltNormal,
+      normalScale: new THREE.Vector2(0.65, 0.65),
       roughnessMap: asphaltRoughness,
-      roughness: 0.88,
-      metalness: 0.08,
-      envMapIntensity: 0.72,
+      roughness: 0.9,
+      metalness: 0.04,
+      envMapIntensity: 0,
     });
     const roadMesh = new THREE.Mesh(roadGeo, roadMat);
     roadMesh.receiveShadow = true;
@@ -536,8 +545,10 @@ export class RaceTrack {
     // 2. Shoulder runoff strips
     const shoulderMat = new THREE.MeshStandardMaterial({
       color: 0x3f4650,
-      roughness: 0.92,
-      metalness: 0.04,
+      normalMap: concreteNormal,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughness: 0.9,
+      metalness: 0.06,
     });
     const leftShoulderGeo = this.createRibbonGeometry(
       -(this.barrierOffset + 0.6),
@@ -564,6 +575,8 @@ export class RaceTrack {
     // 3. Raised beveled red-and-white racing curbs
     const curbMat = new THREE.MeshStandardMaterial({
       map: curbTex,
+      normalMap: concreteNormal,
+      normalScale: new THREE.Vector2(0.35, 0.35),
       roughness: 0.72,
       metalness: 0.05,
     });
@@ -589,11 +602,13 @@ export class RaceTrack {
     this.disposableGeometries.push(leftCurbGeo, rightCurbGeo);
     this.disposableMaterials.push(curbMat);
 
-    // 4. Continuous 3D Safety Barriers on both sides
+    // 4. Continuous 3D Safety Barriers on both sides with concrete/steel normal texture
     const barrierMat = new THREE.MeshStandardMaterial({
       map: barrierTex,
-      roughness: 0.58,
-      metalness: 0.28,
+      normalMap: concreteNormal,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughness: 0.56,
+      metalness: 0.3,
     });
     const leftBarrierGeo = this.createBarrierWallGeometry(-this.barrierOffset, -1, 1.35, 0.7);
     const rightBarrierGeo = this.createBarrierWallGeometry(this.barrierOffset, 1, 1.35, 0.7);
@@ -616,7 +631,11 @@ export class RaceTrack {
     // 6. Instanced corner chevron directional signs on every tight hairpin & S-bend
     this.buildCornerChevrons(chevronTex);
 
-    // 7. Pure Motorsport Track: ZERO Obstacles, 54 FAST Speed Booster Pads & 48 SLOW Speed Booster Pads
+    // 7. Procedural Instancing: Braking Distance Boards (200/100/50m) & Corner HDR Reflector Bollards
+    this.buildBrakingMarkers(maxAnisotropy);
+    this.buildCornerReflectorBollards();
+
+    // 8. Pure Motorsport Track: Glowing HDR Speed Booster Pads & Slow Booster Pads
     this.buildSpeedBoosterPads(boostPadTex, slowPadTex);
 
     // Freeze all static track world matrices once so Three.js skips matrix recomputation at 150+ FPS
@@ -670,8 +689,14 @@ export class RaceTrack {
 
     const boostGeo = new THREE.PlaneGeometry(11.0, 33.0);
     boostGeo.rotateX(-Math.PI / 2);
-    const boostMat = new THREE.MeshBasicMaterial({
+    const boostMat = new THREE.MeshStandardMaterial({
       map: boostPadTex,
+      emissiveMap: boostPadTex,
+      emissive: new THREE.Color(0x38bdf8),
+      emissiveIntensity: 2.25,
+      toneMapped: false,
+      roughness: 0.25,
+      metalness: 0.1,
       transparent: true,
       depthWrite: false,
       polygonOffset: true,
@@ -752,8 +777,14 @@ export class RaceTrack {
 
     const slowGeo = new THREE.PlaneGeometry(11.6, 34.0);
     slowGeo.rotateX(-Math.PI / 2);
-    const slowMat = new THREE.MeshBasicMaterial({
+    const slowMat = new THREE.MeshStandardMaterial({
       map: slowPadTex,
+      emissiveMap: slowPadTex,
+      emissive: new THREE.Color(0xff4422),
+      emissiveIntensity: 1.95,
+      toneMapped: false,
+      roughness: 0.3,
+      metalness: 0.1,
       transparent: true,
       depthWrite: false,
       polygonOffset: true,
@@ -1037,7 +1068,8 @@ export class RaceTrack {
     const lightGreenMat = new THREE.MeshStandardMaterial({
       color: 0x22c55e,
       emissive: 0x22c55e,
-      emissiveIntensity: 1.6,
+      emissiveIntensity: 2.9,
+      toneMapped: false,
       roughness: 0.2,
     });
     this.disposableMaterials.push(steelMat, accentRedMat, bannerMat, lightGreenMat);
@@ -1072,7 +1104,6 @@ export class RaceTrack {
 
     const topBeam = new THREE.Mesh(trussBeamGeo, steelMat);
     topBeam.position.set(0, 13.5, 0);
-    topBeam.castShadow = false;
 
     const lowerBeam = new THREE.Mesh(trussBeamGeo, accentRedMat);
     lowerBeam.position.set(0, 9.6, 0);
@@ -1173,6 +1204,159 @@ export class RaceTrack {
     boardInst.computeBoundingSphere();
     postInst.computeBoundingSphere();
     this.group.add(boardInst, postInst);
+  }
+
+  /**
+   * Procedural Instancing: High-contrast 200m / 100m / 50m braking marker boards placed ahead of
+   * every Hard & Very Hard corner entry along the outer braking side.
+   */
+  private buildBrakingMarkers(maxAnisotropy: number): void {
+    const n = this.sampleCount;
+    const samplesPer100m = (100 / this.totalLength) * n;
+    const entries: Array<{ idx: number; side: 1 | -1 }> = [];
+    let cooldown = 0;
+
+    for (let i = 16; i < n - 10; i++) {
+      if (cooldown > 0) {
+        cooldown--;
+        continue;
+      }
+      const absC = Math.abs(this.samples[i].curvature);
+      if (absC >= 0.145) {
+        const entryIdx = (i - Math.round(samplesPer100m * 0.45) + n) % n;
+        const side: 1 | -1 = this.samples[i].curvature < 0 ? -1 : 1;
+        entries.push({ idx: entryIdx, side });
+        cooldown = Math.round(samplesPer100m * 2.1);
+      }
+    }
+
+    if (entries.length === 0) return;
+
+    const boardGeo = new THREE.BoxGeometry(2.8, 2.8, 0.2);
+    boardGeo.translate(0, 2.6, 0);
+    const legGeo = new THREE.CylinderGeometry(0.08, 0.08, 1.4, 6);
+    legGeo.translate(0, 0.7, 0);
+    const legMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.45,
+      metalness: 0.7,
+    });
+    this.disposableGeometries.push(boardGeo, legGeo);
+    this.disposableMaterials.push(legMat);
+
+    const labels = ['200', '100', '50'];
+    const stepOffsets = [
+      Math.round(samplesPer100m * 1.35),
+      Math.round(samplesPer100m * 0.65),
+      Math.round(samplesPer100m * 0.15),
+    ];
+
+    const legInst = new THREE.InstancedMesh(legGeo, legMat, entries.length * 3);
+    const dummy = new THREE.Object3D();
+    let legIdx = 0;
+
+    for (let b = 0; b < 3; b++) {
+      const tex = createBrakingBoardTexture(labels[b], maxAnisotropy);
+      const mat = new THREE.MeshStandardMaterial({
+        map: tex,
+        roughness: 0.42,
+        metalness: 0.1,
+      });
+      this.disposableTextures.push(tex);
+      this.disposableMaterials.push(mat);
+
+      const boardInst = new THREE.InstancedMesh(boardGeo, mat, entries.length);
+      for (let e = 0; e < entries.length; e++) {
+        const sIdx = (entries[e].idx - stepOffsets[b] + n) % n;
+        const s = this.samples[sIdx];
+        const side = entries[e].side;
+        const off = side * (this.barrierOffset + 2.4);
+        const bx = s.point.x + s.right.x * off;
+        const bz = s.point.z + s.right.z * off;
+        const rotY = Math.atan2(-s.tangent.x, -s.tangent.z);
+
+        dummy.position.set(bx, 0, bz);
+        dummy.rotation.set(0, rotY, 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        boardInst.setMatrixAt(e, dummy.matrix);
+        legInst.setMatrixAt(legIdx++, dummy.matrix);
+      }
+      boardInst.instanceMatrix.needsUpdate = true;
+      boardInst.computeBoundingSphere();
+      this.group.add(boardInst);
+    }
+
+    legInst.instanceMatrix.needsUpdate = true;
+    legInst.computeBoundingSphere();
+    this.group.add(legInst);
+  }
+
+  /**
+   * Procedural Instancing + HDR Emissive Bloom: Trackside apex cat-eye reflector bollards
+   * tracing every Hard & Very Hard corner for unmistakable high-speed turn-in visibility.
+   */
+  private buildCornerReflectorBollards(): void {
+    const placements: Array<{ x: number; z: number; rotY: number; isApex: boolean }> = [];
+
+    for (let i = 4; i < this.sampleCount - 4; i += 3) {
+      const s = this.samples[i];
+      const absC = Math.abs(s.curvature);
+      if (absC < 0.115) continue;
+
+      const outerSide = s.curvature < 0 ? -1 : 1;
+      const offset = outerSide * (this.barrierOffset - 0.55);
+      const yaw = Math.atan2(-s.tangent.x, -s.tangent.z);
+      placements.push({
+        x: s.point.x + s.right.x * offset,
+        z: s.point.z + s.right.z * offset,
+        rotY: yaw,
+        isApex: absC >= 0.175,
+      });
+    }
+
+    if (placements.length === 0) return;
+
+    const bollardGeo = new THREE.BoxGeometry(0.28, 1.55, 0.28);
+    bollardGeo.translate(0, 0.775, 0);
+    const beaconGeo = new THREE.BoxGeometry(0.32, 0.26, 0.32);
+    beaconGeo.translate(0, 1.48, 0);
+
+    const bollardMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.45,
+      metalness: 0.5,
+    });
+    const beaconMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      toneMapped: false,
+    });
+    this.disposableGeometries.push(bollardGeo, beaconGeo);
+    this.disposableMaterials.push(bollardMat, beaconMat);
+
+    const bollardInst = new THREE.InstancedMesh(bollardGeo, bollardMat, placements.length);
+    const beaconInst = new THREE.InstancedMesh(beaconGeo, beaconMat, placements.length);
+    const dummy = new THREE.Object3D();
+    const amberGlow = new THREE.Color().setRGB(2.6, 1.45, 0.18);
+    const crimsonGlow = new THREE.Color().setRGB(2.8, 0.28, 0.22);
+
+    for (let i = 0; i < placements.length; i++) {
+      const p = placements[i];
+      dummy.position.set(p.x, 0, p.z);
+      dummy.rotation.set(0, p.rotY, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      bollardInst.setMatrixAt(i, dummy.matrix);
+      beaconInst.setMatrixAt(i, dummy.matrix);
+      beaconInst.setColorAt(i, p.isApex ? crimsonGlow : amberGlow);
+    }
+
+    bollardInst.instanceMatrix.needsUpdate = true;
+    beaconInst.instanceMatrix.needsUpdate = true;
+    if (beaconInst.instanceColor) beaconInst.instanceColor.needsUpdate = true;
+    bollardInst.computeBoundingSphere();
+    beaconInst.computeBoundingSphere();
+    this.group.add(bollardInst, beaconInst);
   }
 
   public dispose(): void {

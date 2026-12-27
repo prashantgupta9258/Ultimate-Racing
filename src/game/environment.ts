@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import type { RaceTrack } from './track';
+import type { GamePhase } from './types';
 import {
   createBannerTexture,
   createCloudPuffTexture,
+  createConcreteNormalTexture,
   createGrandstandTexture,
   createGrassTexture,
   createPitBuildingTexture,
   createSkyDomeTexture,
+  createWaterNormalTexture,
 } from './textures';
 
 /**
@@ -24,12 +27,23 @@ export class RacingEnvironment {
   public readonly group = new THREE.Group();
 
   private readonly track: RaceTrack;
+  private readonly isSoftwareGl: boolean;
+  private readonly isMobileDevice: boolean;
   private readonly disposableGeometries: THREE.BufferGeometry[] = [];
   private readonly disposableMaterials: THREE.Material[] = [];
   private readonly disposableTextures: THREE.Texture[] = [];
+  private readonly animatedUniforms: Array<{ value: number }> = [];
+  private waterNormalTex: THREE.DataTexture | null = null;
 
-  constructor(track: RaceTrack, maxAnisotropy: number) {
+  constructor(
+    track: RaceTrack,
+    maxAnisotropy: number,
+    isSoftwareGl = false,
+    isMobileDevice = false,
+  ) {
     this.track = track;
+    this.isSoftwareGl = isSoftwareGl;
+    this.isMobileDevice = isMobileDevice;
     this.group.name = 'RacingEnvironmentGroup';
 
     this.buildSkyDome();
@@ -40,6 +54,10 @@ export class RacingEnvironment {
     this.buildFloodlightTowers();
     this.buildTracksideBillboards(maxAnisotropy);
     this.buildInstancedForestAndRocks();
+    this.buildMeadowFloraAndFlags();
+    if (!this.isMobileDevice) {
+      this.buildVolumetricMist();
+    }
 
     // Freeze all static scenery matrices once so Three.js skips traversal overhead at 150+ FPS
     this.group.updateMatrixWorld(true);
@@ -162,7 +180,9 @@ export class RacingEnvironment {
   private buildTerrainAndLake(maxAnisotropy: number): void {
     const grassTex = createGrassTexture(maxAnisotropy);
     grassTex.repeat.set(96, 96);
-    this.disposableTextures.push(grassTex);
+    const waterNormalTex = createWaterNormalTexture(maxAnisotropy);
+    this.waterNormalTex = waterNormalTex;
+    this.disposableTextures.push(grassTex, waterNormalTex);
 
     // Wide 3800m x 3800m displaced alpine valley (96x96 grid -> 39.6m cell, 128m flat corridor -> zero road clipping)
     const size = 3800;
@@ -246,8 +266,8 @@ export class RacingEnvironment {
     const terrainMat = new THREE.MeshStandardMaterial({
       map: grassTex,
       vertexColors: true,
-      roughness: 0.92,
-      metalness: 0.02,
+      roughness: 0.9,
+      metalness: 0.03,
     });
     const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
     // Player car shadow only falls on road/curbs/shoulders — skipping shadow sampling on terrain saves frame time
@@ -256,15 +276,17 @@ export class RacingEnvironment {
     this.disposableGeometries.push(terrainGeo);
     this.disposableMaterials.push(terrainMat);
 
-    // Scenic deep alpine teal-blue valley lake nestled inside the open interior basin
+    // Scenic deep alpine teal-blue valley lake with animated ripple normal PBR (non-reflective)
     const lakeGeo = new THREE.CircleGeometry(210, 32);
     lakeGeo.rotateX(-Math.PI / 2);
     lakeGeo.scale(0.9, 1, 1.0);
     const lakeMat = new THREE.MeshStandardMaterial({
-      color: 0x115f8f,
-      roughness: 0.1,
-      metalness: 0.5,
-      envMapIntensity: 1.6,
+      color: 0x0d5987,
+      normalMap: waterNormalTex,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      roughness: 0.58,
+      metalness: 0.04,
+      envMapIntensity: 0,
     });
     const lakeMesh = new THREE.Mesh(lakeGeo, lakeMat);
     lakeMesh.position.set(430, -3.2, 210);
@@ -462,10 +484,14 @@ export class RacingEnvironment {
   private buildCircuitBuildings(maxAnisotropy: number): void {
     const grandstandTex = createGrandstandTexture(maxAnisotropy);
     const pitTex = createPitBuildingTexture(maxAnisotropy);
-    this.disposableTextures.push(grandstandTex, pitTex);
+    const concreteNormal = createConcreteNormalTexture(maxAnisotropy);
+    concreteNormal.repeat.set(3, 2);
+    this.disposableTextures.push(grandstandTex, pitTex, concreteNormal);
 
     const concreteMat = new THREE.MeshStandardMaterial({
       color: 0xdbe2ea,
+      normalMap: concreteNormal,
+      normalScale: new THREE.Vector2(0.55, 0.55),
       roughness: 0.82,
       metalness: 0.05,
     });
@@ -651,9 +677,24 @@ export class RacingEnvironment {
     const antenna = new THREE.Mesh(antennaGeo, darkSteelMat);
     antenna.position.set(-1.6, 33.0, 0);
 
-    towerGroup.add(towerShaft, controlDeck, towerCap, antenna);
+    const beaconTipGeo = new THREE.SphereGeometry(0.45, 10, 8);
+    const beaconTipMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xff3838).multiplyScalar(3.4),
+      toneMapped: false,
+    });
+    const beaconTip = new THREE.Mesh(beaconTipGeo, beaconTipMat);
+    beaconTip.position.set(-1.6, 37.6, 0);
+    this.disposableMaterials.push(beaconTipMat);
+
+    towerGroup.add(towerShaft, controlDeck, towerCap, antenna, beaconTip);
     this.group.add(towerGroup);
-    this.disposableGeometries.push(towerShaftGeo, controlDeckGeo, towerCapGeo, antennaGeo);
+    this.disposableGeometries.push(
+      towerShaftGeo,
+      controlDeckGeo,
+      towerCapGeo,
+      antennaGeo,
+      beaconTipGeo,
+    );
 
     this.buildHospitalityPavilions(concreteMat, accentRedMat, darkSteelMat, glassMat);
   }
@@ -735,7 +776,8 @@ export class RacingEnvironment {
       metalness: 0.78,
     });
     const lampMat = new THREE.MeshBasicMaterial({
-      color: 0xfffbeb,
+      color: new THREE.Color(0xfffbeb).multiplyScalar(2.65),
+      toneMapped: false,
     });
     this.disposableGeometries.push(poleGeo, headGeo, lampFaceGeo);
     this.disposableMaterials.push(poleMat, lampMat);
@@ -1074,6 +1116,255 @@ export class RacingEnvironment {
       if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
       rockInst.computeBoundingSphere();
       this.group.add(rockInst);
+    }
+  }
+
+  /**
+   * Procedural Instancing: Wind-swaying alpine meadow grass/wildflower tufts and rippling grandstand pennants.
+   */
+  private buildMeadowFloraAndFlags(): void {
+    const rand = createRng(44119);
+    const uWindTime = { value: 0 };
+    this.animatedUniforms.push(uWindTime);
+
+    // 1. Crossed meadow grass & wildflower tufts outside the 44m apron
+    const blade1 = new THREE.PlaneGeometry(1.5, 1.35, 1, 2);
+    blade1.translate(0, 0.675, 0);
+    const blade2 = blade1.clone();
+    blade2.rotateY(Math.PI * 0.5);
+
+    // Merge blade1 + blade2 manually into one lightweight 16-vertex crossed tuft geometry
+    const p1 = blade1.attributes.position.array as Float32Array;
+    const p2 = blade2.attributes.position.array as Float32Array;
+    const u1 = blade1.attributes.uv.array as Float32Array;
+    const u2 = blade2.attributes.uv.array as Float32Array;
+    const posArr = new Float32Array(p1.length + p2.length);
+    posArr.set(p1, 0);
+    posArr.set(p2, p1.length);
+    const uvArr = new Float32Array(u1.length + u2.length);
+    uvArr.set(u1, 0);
+    uvArr.set(u2, u1.length);
+    const idx1 = blade1.index!.array;
+    const vOff = p1.length / 3;
+    const indices: number[] = [];
+    for (let i = 0; i < idx1.length; i++) indices.push(idx1[i]);
+    for (let i = 0; i < idx1.length; i++) indices.push(idx1[i] + vOff);
+    blade1.dispose();
+    blade2.dispose();
+
+    const tuftGeo = new THREE.BufferGeometry();
+    tuftGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+    tuftGeo.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+    tuftGeo.setIndex(indices);
+    tuftGeo.computeVertexNormals();
+
+    const tuftMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.85,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    });
+    tuftMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWindTime = uWindTime;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform float uWindTime;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           float swayFactor = clamp(position.y / 1.35, 0.0, 1.0);
+           float instHash = float(gl_InstanceID) * 0.618;
+           transformed.x += sin(uWindTime * 2.1 + instHash) * 0.22 * swayFactor * swayFactor;
+           transformed.z += cos(uWindTime * 1.65 + instHash * 1.3) * 0.16 * swayFactor * swayFactor;`,
+        );
+    };
+
+    const tufts: Array<{ x: number; y: number; z: number; s: number; rotY: number }> = [];
+    const tuftCap = this.isMobileDevice ? 220 : 480;
+    const samples = this.track.samples;
+    for (let i = 0; i < samples.length && tufts.length < tuftCap; i += 2) {
+      const s = samples[i];
+      for (const side of [-1, 1] as const) {
+        if (rand() > 0.62) continue;
+        const distOff = 45 + rand() * 34;
+        const tx = s.point.x + s.right.x * side * distOff + (rand() - 0.5) * 8;
+        const tz = s.point.z + s.right.z * side * distOff + (rand() - 0.5) * 8;
+        if (tx > -115 && tx < 115 && tz > -300 && tz < 320) continue;
+        if (this.track.getDistanceToCenterline(tx, tz) < 44) continue;
+        const ty = this.groundHeightAt(tx, tz);
+        if (ty < -0.4 || ty > 24) continue;
+        tufts.push({ x: tx, y: ty, z: tz, s: 0.7 + rand() * 0.85, rotY: rand() * Math.PI });
+      }
+    }
+
+    if (tufts.length > 0) {
+      const tuftInst = new THREE.InstancedMesh(tuftGeo, tuftMat, tufts.length);
+      const dummy = new THREE.Object3D();
+      const tint = new THREE.Color();
+      for (let i = 0; i < tufts.length; i++) {
+        const t = tufts[i];
+        dummy.position.set(t.x, t.y - 0.08, t.z);
+        dummy.rotation.set(0, t.rotY, 0);
+        dummy.scale.setScalar(t.s);
+        dummy.updateMatrix();
+        tuftInst.setMatrixAt(i, dummy.matrix);
+        if (rand() < 0.22) {
+          tint.setHSL(0.11 + rand() * 0.05, 0.78, 0.58); // golden alpine wildflowers
+        } else {
+          tint.setHSL(0.27 + rand() * 0.08, 0.45, 0.28 + rand() * 0.14);
+        }
+        tuftInst.setColorAt(i, tint);
+      }
+      tuftInst.instanceMatrix.needsUpdate = true;
+      if (tuftInst.instanceColor) tuftInst.instanceColor.needsUpdate = true;
+      tuftInst.computeBoundingSphere();
+      this.group.add(tuftInst);
+    }
+    this.disposableGeometries.push(tuftGeo);
+    this.disposableMaterials.push(tuftMat);
+
+    // 2. Instanced Grandstand & Pit Roof Pennants fluttering in mountain wind
+    const mastGeo = new THREE.CylinderGeometry(0.06, 0.08, 4.4, 6);
+    mastGeo.translate(0, 2.2, 0);
+    const flagGeo = new THREE.PlaneGeometry(2.6, 1.35, 6, 1);
+    flagGeo.translate(1.3, 3.65, 0);
+
+    const mastMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      metalness: 0.75,
+      roughness: 0.35,
+    });
+    const flagMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.65,
+      metalness: 0.05,
+      side: THREE.DoubleSide,
+    });
+    flagMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWindTime = uWindTime;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform float uWindTime;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           float edge = clamp(position.x / 2.6, 0.0, 1.0);
+           float fHash = float(gl_InstanceID) * 1.13;
+           transformed.z += sin(uWindTime * 5.2 - position.x * 2.4 + fHash) * 0.34 * edge;
+           transformed.y += cos(uWindTime * 4.1 - position.x * 1.9 + fHash) * 0.08 * edge;`,
+        );
+    };
+    this.disposableGeometries.push(mastGeo, flagGeo);
+    this.disposableMaterials.push(mastMat, flagMat);
+
+    const flagSpots: Array<[number, number, number]> = [];
+    // Grandstand canopy flags on West side
+    for (let z = -255; z <= 190; z += 30) {
+      flagSpots.push([-52, 16.0, z]);
+    }
+    // Pit roof flags on East side
+    for (let z = -70; z <= 150; z += 22) {
+      flagSpots.push([56, 15.2, z]);
+    }
+
+    const mastInst = new THREE.InstancedMesh(mastGeo, mastMat, flagSpots.length);
+    const flagInst = new THREE.InstancedMesh(flagGeo, flagMat, flagSpots.length);
+    const dummy = new THREE.Object3D();
+    const flagColors = [
+      new THREE.Color(0xef4444),
+      new THREE.Color(0x0ea5e9),
+      new THREE.Color(0xfacc15),
+      new THREE.Color(0xf8fafc),
+    ];
+
+    for (let i = 0; i < flagSpots.length; i++) {
+      const [fx, fy, fz] = flagSpots[i];
+      dummy.position.set(fx, fy, fz);
+      dummy.rotation.set(0, -0.35, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      mastInst.setMatrixAt(i, dummy.matrix);
+      flagInst.setMatrixAt(i, dummy.matrix);
+      flagInst.setColorAt(i, flagColors[i % flagColors.length]);
+    }
+
+    mastInst.instanceMatrix.needsUpdate = true;
+    flagInst.instanceMatrix.needsUpdate = true;
+    if (flagInst.instanceColor) flagInst.instanceColor.needsUpdate = true;
+    mastInst.computeBoundingSphere();
+    flagInst.computeBoundingSphere();
+    this.group.add(mastInst, flagInst);
+  }
+
+  /**
+   * Volumetric Fog / Mist:
+   * - Drifting low-lying alpine lake mist layer
+   */
+  private buildVolumetricMist(): void {
+    const uTime = { value: 0 };
+    this.animatedUniforms.push(uTime);
+
+    const mistGeo = new THREE.PlaneGeometry(380, 380);
+    mistGeo.rotateX(-Math.PI / 2);
+    const mistMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime,
+        uColor: { value: new THREE.Color(0xdbeafe) },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform vec3 uColor;
+        varying vec2 vUv;
+        void main() {
+          vec2 d = vUv - 0.5;
+          float radial = smoothstep(0.5, 0.12, length(d));
+          float n1 = sin(vUv.x * 8.0 + uTime * 0.18) * cos(vUv.y * 7.0 - uTime * 0.14);
+          float n2 = sin((vUv.x + vUv.y) * 13.0 - uTime * 0.24) * 0.5;
+          float wisps = smoothstep(-0.35, 0.75, n1 + n2);
+          float alpha = radial * wisps * 0.24;
+          gl_FragColor = vec4(uColor, alpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+    });
+    this.disposableGeometries.push(mistGeo);
+    this.disposableMaterials.push(mistMat);
+
+    const mistLocations: Array<[number, number, number]> = [
+      [430, 1.4, 210],
+      [475, 4.2, 260],
+      [660, 6.5, -140],
+      [-260, 5.5, 760],
+    ];
+    for (const [mx, my, mz] of mistLocations) {
+      const mist = new THREE.Mesh(mistGeo, mistMat);
+      mist.position.set(mx, my, mz);
+      this.group.add(mist);
+    }
+  }
+
+  public update(dt: number, elapsedSec: number, _phase: GamePhase, _carPos: THREE.Vector3): void {
+    if (this.waterNormalTex) {
+      this.waterNormalTex.offset.x = (this.waterNormalTex.offset.x + dt * 0.018) % 1;
+      this.waterNormalTex.offset.y = (this.waterNormalTex.offset.y + dt * 0.012) % 1;
+    }
+
+    for (let i = 0; i < this.animatedUniforms.length; i++) {
+      this.animatedUniforms[i].value = elapsedSec;
     }
   }
 

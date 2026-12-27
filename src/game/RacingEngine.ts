@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type {
   CameraMode,
   CarAppearanceOptions,
@@ -75,7 +74,6 @@ export class RacingEngine {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly sunLight: THREE.DirectionalLight;
-  private readonly envRT: THREE.WebGLRenderTarget;
 
   private readonly track: RaceTrack;
   private readonly environment: RacingEnvironment;
@@ -100,14 +98,19 @@ export class RacingEngine {
   private lapBannerText: string | null = null;
   private lapBannerTimer = 0;
   private lastPlayerInSlipstream = false;
+  private elapsedSeconds = 0;
   private disposed = false;
 
   // Hard 10-minute maximum gameplay session duration (returns cleanly to Main Menu)
   private readonly maxSessionMs = 10 * 60 * 1000;
   private sessionElapsedMs = 0;
 
-  // Screen Wake Lock state & unified DPR
+  // Screen Wake Lock state & adaptive DPR scaling for 150+ FPS target
+  private viewportWidth = 1280;
+  private viewportHeight = 720;
   private currentDpr = 1;
+  private frameWorkEmaMs = 2.0;
+  private dprAdjustCooldown = 0;
   private wakeLockSentinel: { release: () => Promise<void> } | null = null;
 
   public readonly minimapData: MinimapData;
@@ -123,13 +126,15 @@ export class RacingEngine {
 
     const width = Math.max(container.clientWidth, window.innerWidth, 320);
     const height = Math.max(container.clientHeight, window.innerHeight, 240);
+    this.viewportWidth = width;
+    this.viewportHeight = height;
 
-    // 1. Unified AAA WebGLRenderer — 100% IDENTICAL graphics across Desktop, Mobile & Tablet
-    // Unified 1.25x DPR + 4x hardware MSAA + tight crisp PCFShadowMap sustains 150+ FPS GPU headroom everywhere
-    const maxDpr = this.isSoftwareGl ? 1 : 1.25;
+    // 1. Direct swapchain hardware-accelerated WebGLRenderer — zero offscreen FBO copies for 150+ FPS
+    const maxDpr = this.isSoftwareGl ? 1 : this.isMobileDevice ? 0.95 : 1.15;
     const enableShadows = !this.isSoftwareGl;
 
     this.renderer = new THREE.WebGLRenderer({
+      alpha: false,
       antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
       stencil: false,
@@ -137,7 +142,7 @@ export class RacingEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.12;
     this.currentDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.renderer.setPixelRatio(this.currentDpr);
     this.renderer.setSize(width, height);
@@ -149,56 +154,23 @@ export class RacingEngine {
 
     container.appendChild(this.renderer.domElement);
 
-    // 2. Scene, sunlit alpine horizon fog matching sky dome mist, and rich outdoor + studio PMREM reflection environment
+    // 2. Scene and sunlit alpine horizon fog matching sky dome mist (no reflection probes)
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xc8dff4);
-    this.scene.fog = new THREE.FogExp2(0xd4e5f5, 0.00034);
+    this.scene.fog = new THREE.FogExp2(0xd4e5f5, 0.00038);
+    this.scene.environment = null;
 
-    const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
-    const roomEnv = new RoomEnvironment();
-    // Inject sunlit azure sky dome, radiant afternoon sun disc, and dark asphalt bounce into PMREM
-    // so clearcoat car bodies show identical lifelike highway/motorsport reflections on every device
-    const envSkyGeo = new THREE.SphereGeometry(48, 24, 16);
-    const envSkyMat = new THREE.MeshBasicMaterial({ color: 0x7cbcf5, side: THREE.BackSide });
-    const envSky = new THREE.Mesh(envSkyGeo, envSkyMat);
-    roomEnv.add(envSky);
-
-    const envSunGeo = new THREE.SphereGeometry(5.5, 16, 12);
-    const envSunMat = new THREE.MeshBasicMaterial({ color: 0xfff7e2 });
-    envSunMat.color.multiplyScalar(3.4);
-    const envSun = new THREE.Mesh(envSunGeo, envSunMat);
-    envSun.position.set(-22, 26, 20);
-    roomEnv.add(envSun);
-
-    const envGroundGeo = new THREE.PlaneGeometry(96, 96);
-    envGroundGeo.rotateX(-Math.PI / 2);
-    const envGroundMat = new THREE.MeshBasicMaterial({ color: 0x262d36 });
-    const envGround = new THREE.Mesh(envGroundGeo, envGroundMat);
-    envGround.position.y = -6;
-    roomEnv.add(envGround);
-
-    this.envRT = pmremGenerator.fromScene(roomEnv, 0.032);
-    this.scene.environment = this.envRT.texture;
-    envSkyGeo.dispose();
-    envSkyMat.dispose();
-    envSunGeo.dispose();
-    envSunMat.dispose();
-    envGroundGeo.dispose();
-    envGroundMat.dispose();
-    roomEnv.dispose();
-    pmremGenerator.dispose();
-
-    // 3. Crisp golden afternoon sunlight + cool azure sky / warm valley bounce contrast
-    const hemiLight = new THREE.HemisphereLight(0x93cbff, 0x45583a, 1.08);
+    // 3. Soft afternoon sunlight + cool azure sky / warm valley bounce contrast
+    const hemiLight = new THREE.HemisphereLight(0x93cbff, 0x45583a, 1.24);
     hemiLight.position.set(0, 180, 0);
     this.scene.add(hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff0d4, 2.75);
-    this.sunLight.position.set(-90, 130, 80);
+    this.sunLight = new THREE.DirectionalLight(0xfff0d4, 2.95);
+    this.sunLight.position.set(-78, 125, 68);
     this.sunLight.castShadow = enableShadows;
-    // Tight +/-22m frustum at 512x512 matches 8.6cm texel crispness of 1024x1024 @ +/-42m at 1/4th GPU bandwidth!
-    this.sunLight.shadow.mapSize.width = 512;
-    this.sunLight.shadow.mapSize.height = 512;
+    const shadowRes = this.isMobileDevice ? 512 : 1024;
+    this.sunLight.shadow.mapSize.width = shadowRes;
+    this.sunLight.shadow.mapSize.height = shadowRes;
     this.sunLight.shadow.camera.near = 35;
     this.sunLight.shadow.camera.far = 210;
     const shadowBounds = 22;
@@ -211,7 +183,7 @@ export class RacingEngine {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    const rimLight = new THREE.DirectionalLight(0x9fd0ff, 0.62);
+    const rimLight = new THREE.DirectionalLight(0x9fd0ff, 0.82);
     rimLight.position.set(140, 65, -110);
     this.scene.add(rimLight);
 
@@ -224,7 +196,12 @@ export class RacingEngine {
     this.scene.add(this.track.group);
     this.minimapData = this.track.getMinimapData(152, 14);
 
-    this.environment = new RacingEnvironment(this.track, maxAnisotropy);
+    this.environment = new RacingEnvironment(
+      this.track,
+      maxAnisotropy,
+      this.isSoftwareGl,
+      this.isMobileDevice,
+    );
     this.scene.add(this.environment.group);
 
     this.carModel = new PlayerCarModel({
@@ -244,7 +221,7 @@ export class RacingEngine {
     this.cameraSystem = new RacingCameraSystem(width / height);
     this.cameraSystem.update(this.physics.state, 'menu', 0.016);
 
-    this.particles = new RacingParticles();
+    this.particles = new RacingParticles(this.isMobileDevice);
     this.scene.add(this.particles.group);
 
     this.audio = new RacingAudioEngine();
@@ -553,6 +530,7 @@ export class RacingEngine {
     const rawDt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+    this.elapsedSeconds += dt;
 
     const isPlaying = this.phase === 'playing';
 
@@ -654,7 +632,7 @@ export class RacingEngine {
       this.sunLight.target.position.set(carPos.x, 0, carPos.z);
     }
 
-    // 7. Update particles (distance-culled AI tire smoke) & camera
+    // 7. Update particles (distance-culled AI tire smoke), camera, and animated volumetric/water/reflector environment
     if (this.phase !== 'paused') {
       if (isPlaying && raceUpdate.canMove && this.raceManager.isAIActive) {
         for (let i = 0; i < this.raceManager.aiRacers.length; i++) {
@@ -668,8 +646,16 @@ export class RacingEngine {
           }
         }
       }
-      this.particles.update(this.physics.state, dt);
       this.cameraSystem.update(this.physics.state, this.phase, dt);
+      this.particles.update(
+        this.physics.state,
+        dt,
+        this.cameraSystem.camera.position,
+        this.cameraSystem.camera.quaternion,
+      );
+      this.environment.update(dt, this.elapsedSeconds, this.phase, carPos);
+    } else {
+      this.environment.update(0, this.elapsedSeconds, this.phase, carPos);
     }
 
     // 8. Update hybrid real-car sample & motorsport audio (silenced cleanly in menu/garage/modes/paused/finished)
@@ -702,12 +688,36 @@ export class RacingEngine {
       }
     }
 
-    // 10. Render frame (uncapped native refresh: targets 150+ FPS GPU headroom across Desktop, Mobile & Tablet)
+    // 10. Direct forward swapchain render (zero composer FBO passes for maximum FPS)
     this.renderer.render(this.scene, this.cameraSystem.camera);
 
-    // 11. Push throttled HUD telemetry (~15Hz so React never slows down 150+ FPS rendering)
+    // 10b. Adaptive DPR governor to protect 150+ FPS (< 6.6ms) budget across Mobile, Tablet, and Desktop
+    if (!this.isSoftwareGl) {
+      const workMs = performance.now() - now;
+      this.frameWorkEmaMs = this.frameWorkEmaMs * 0.9 + workMs * 0.1;
+      this.dprAdjustCooldown -= dt;
+      if (this.dprAdjustCooldown <= 0) {
+        const maxDpr = Math.min(window.devicePixelRatio || 1, this.isMobileDevice ? 0.95 : 1.15);
+        const minDpr = this.isMobileDevice ? 0.72 : 0.85;
+        let nextDpr = this.currentDpr;
+        if (this.frameWorkEmaMs > 4.6 && this.currentDpr > minDpr + 0.01) {
+          nextDpr = Math.max(minDpr, this.currentDpr - 0.08);
+        } else if (this.frameWorkEmaMs < 2.2 && this.currentDpr < maxDpr - 0.01) {
+          nextDpr = Math.min(maxDpr, this.currentDpr + 0.05);
+        }
+        if (Math.abs(nextDpr - this.currentDpr) > 0.02) {
+          this.currentDpr = nextDpr;
+          this.renderer.setPixelRatio(this.currentDpr);
+          this.renderer.setSize(this.viewportWidth, this.viewportHeight, false);
+        }
+        this.dprAdjustCooldown = 1.2;
+      }
+    }
+
+    // 11. Push throttled HUD telemetry (~12Hz mobile / ~15Hz desktop so React stays invisible to frame time)
     this.telemetryTimer += dt;
-    if (this.telemetryTimer >= 0.066) {
+    const telemetryInterval = this.isMobileDevice ? 0.085 : 0.066;
+    if (this.telemetryTimer >= telemetryInterval) {
       this.telemetryTimer = 0;
       this.emitTelemetry();
     }
@@ -816,11 +826,13 @@ export class RacingEngine {
     const vpHeight = window.visualViewport?.height ?? window.innerHeight;
     const width = Math.max(this.container.clientWidth || vpWidth, 320);
     const height = Math.max(this.container.clientHeight || vpHeight, 240);
-    const maxDpr = this.isSoftwareGl ? 1 : 1.25;
+    this.viewportWidth = width;
+    this.viewportHeight = height;
+    const maxDpr = this.isSoftwareGl ? 1 : this.isMobileDevice ? 0.95 : 1.15;
     this.currentDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.cameraSystem.resize(width / height);
-    this.renderer.setSize(width, height);
     this.renderer.setPixelRatio(this.currentDpr);
+    this.renderer.setSize(width, height);
   };
 
   private handleContextLost = (event: Event): void => {
@@ -861,7 +873,6 @@ export class RacingEngine {
     this.carModel.dispose();
     this.environment.dispose();
     this.track.dispose();
-    this.envRT.dispose();
     this.renderer.dispose();
 
     if (this.renderer.domElement.parentNode === this.container) {

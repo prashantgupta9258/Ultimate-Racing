@@ -11,15 +11,74 @@ function makeCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRe
   return [canvas, ctx];
 }
 
+/**
+ * Converts a grayscale heightfield canvas into a seamless tangent-space PBR normal map
+ * using a 3x3 Sobel filter. Stays in linear NoColorSpace as required by Three.js PBR.
+ */
+function heightCanvasToNormalTexture(
+  heightCanvas: HTMLCanvasElement,
+  strength: number,
+  wrapS: THREE.Wrapping,
+  wrapT: THREE.Wrapping,
+  maxAnisotropy: number,
+): THREE.DataTexture {
+  const w = heightCanvas.width;
+  const h = heightCanvas.height;
+  const ctx = heightCanvas.getContext('2d')!;
+  const src = ctx.getImageData(0, 0, w, h).data;
+  const out = new Uint8Array(w * h * 4);
+
+  const sample = (x: number, y: number): number => {
+    const wx = ((x % w) + w) % w;
+    const wy = ((y % h) + h) % h;
+    return src[(wy * w + wx) * 4] / 255;
+  };
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const tl = sample(x - 1, y - 1);
+      const t = sample(x, y - 1);
+      const tr = sample(x + 1, y - 1);
+      const l = sample(x - 1, y);
+      const r = sample(x + 1, y);
+      const bl = sample(x - 1, y + 1);
+      const b = sample(x, y + 1);
+      const br = sample(x + 1, y + 1);
+
+      const dX = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength;
+      const dY = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength;
+      const nz = 1.0;
+      const invLen = 1.0 / Math.sqrt(dX * dX + dY * dY + nz * nz);
+
+      const idx = (y * w + x) * 4;
+      out[idx] = Math.round((-dX * invLen * 0.5 + 0.5) * 255);
+      out[idx + 1] = Math.round((-dY * invLen * 0.5 + 0.5) * 255);
+      out[idx + 2] = Math.round((nz * invLen * 0.5 + 0.5) * 255);
+      out[idx + 3] = 255;
+    }
+  }
+
+  const normalTex = new THREE.DataTexture(out, w, h, THREE.RGBAFormat);
+  normalTex.wrapS = wrapS;
+  normalTex.wrapT = wrapT;
+  normalTex.anisotropy = maxAnisotropy;
+  normalTex.generateMipmaps = true;
+  normalTex.minFilter = THREE.LinearMipmapLinearFilter;
+  normalTex.magFilter = THREE.LinearFilter;
+  normalTex.needsUpdate = true;
+  return normalTex;
+}
+
 export interface AsphaltTextureSet {
   map: THREE.CanvasTexture;
+  normalMap: THREE.DataTexture;
   bumpMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
 }
 
 /**
  * Generates photorealistic sunlit motorsport asphalt with realistic mineral aggregate,
- * glossy rubberized racing grooves, subtle damp/tar sheen roughness variation,
+ * tangent-space normal map, glossy rubberized racing grooves, roughness variation,
  * crisp white outer track limits, and dashed lane markings.
  */
 export function createAsphaltTextures(maxAnisotropy: number): AsphaltTextureSet {
@@ -138,6 +197,14 @@ export function createAsphaltTextures(maxAnisotropy: number): AsphaltTextureSet 
   map.wrapT = THREE.RepeatWrapping;
   map.anisotropy = maxAnisotropy;
 
+  const normalMap = heightCanvasToNormalTexture(
+    bumpCanvas,
+    1.8,
+    THREE.ClampToEdgeWrapping,
+    THREE.RepeatWrapping,
+    maxAnisotropy,
+  );
+
   const bumpMap = new THREE.CanvasTexture(bumpCanvas);
   bumpMap.wrapS = THREE.ClampToEdgeWrapping;
   bumpMap.wrapT = THREE.RepeatWrapping;
@@ -148,7 +215,7 @@ export function createAsphaltTextures(maxAnisotropy: number): AsphaltTextureSet 
   roughnessMap.wrapT = THREE.RepeatWrapping;
   roughnessMap.anisotropy = maxAnisotropy;
 
-  return { map, bumpMap, roughnessMap };
+  return { map, normalMap, bumpMap, roughnessMap };
 }
 
 /**
@@ -914,3 +981,319 @@ export function createLicensePlateTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+/**
+ * 2x2 Twill Carbon Fiber PBR texture set (albedo + tangent-space weave normal + roughness).
+ */
+export function createCarbonWeaveTextures(maxAnisotropy: number): {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.DataTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const size = 128;
+  const [canvas, ctx] = makeCanvas(size, size);
+  const [heightCanvas, heightCtx] = makeCanvas(size, size);
+  const [roughCanvas, roughCtx] = makeCanvas(size, size);
+
+  const cell = 8;
+  for (let y = 0; y < size; y += cell) {
+    for (let x = 0; x < size; x += cell) {
+      const ix = (x / cell) | 0;
+      const iy = (y / cell) | 0;
+      const diag = (ix + iy) % 4 < 2;
+
+      ctx.fillStyle = diag ? '#1e242e' : '#10141b';
+      ctx.fillRect(x, y, cell, cell);
+      ctx.fillStyle = diag ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.18)';
+      ctx.fillRect(x + 1, y + 1, cell - 2, cell - 2);
+
+      heightCtx.fillStyle = diag ? '#b4b4b4' : '#5c5c5c';
+      heightCtx.fillRect(x, y, cell, cell);
+
+      roughCtx.fillStyle = diag ? 'rgb(74, 74, 74)' : 'rgb(122, 122, 122)';
+      roughCtx.fillRect(x, y, cell, cell);
+    }
+  }
+
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(16, 16);
+  map.anisotropy = maxAnisotropy;
+
+  const normalMap = heightCanvasToNormalTexture(
+    heightCanvas,
+    1.6,
+    THREE.RepeatWrapping,
+    THREE.RepeatWrapping,
+    maxAnisotropy,
+  );
+  normalMap.repeat.set(16, 16);
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(16, 16);
+  roughnessMap.anisotropy = maxAnisotropy;
+
+  return { map, normalMap, roughnessMap };
+}
+
+/**
+ * Terrain PBR micro-normal & roughness map so hillside turf and granite catch oblique sunlight.
+ */
+export function createTerrainPBRTextures(maxAnisotropy: number): {
+  normalMap: THREE.DataTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const size = 256;
+  const [heightCanvas, heightCtx] = makeCanvas(size, size);
+  const [roughCanvas, roughCtx] = makeCanvas(size, size);
+
+  heightCtx.fillStyle = '#808080';
+  heightCtx.fillRect(0, 0, size, size);
+  roughCtx.fillStyle = 'rgb(225, 225, 225)';
+  roughCtx.fillRect(0, 0, size, size);
+
+  let seed = 8191;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  for (let i = 0; i < 6500; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 1 + rand() * 3.2;
+    const h = 70 + Math.floor(rand() * 116);
+    heightCtx.fillStyle = `rgb(${h},${h},${h})`;
+    heightCtx.fillRect(x, y, r, r);
+
+    const rv = 190 + Math.floor(rand() * 58);
+    roughCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+    roughCtx.fillRect(x, y, r * 1.4, r * 1.4);
+  }
+
+  const normalMap = heightCanvasToNormalTexture(
+    heightCanvas,
+    1.5,
+    THREE.RepeatWrapping,
+    THREE.RepeatWrapping,
+    maxAnisotropy,
+  );
+  normalMap.repeat.set(96, 96);
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(96, 96);
+  roughnessMap.anisotropy = maxAnisotropy;
+
+  return { normalMap, roughnessMap };
+}
+
+/**
+ * Seamless multi-frequency tangent-space ripple normal map for the alpine valley lake.
+ */
+export function createWaterNormalTexture(maxAnisotropy: number): THREE.DataTexture {
+  const size = 256;
+  const [heightCanvas, heightCtx] = makeCanvas(size, size);
+  const img = heightCtx.createImageData(size, size);
+  const data = img.data;
+
+  for (let y = 0; y < size; y++) {
+    const v = (y / size) * Math.PI * 2;
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * Math.PI * 2;
+      const w1 = Math.sin(u * 3 + Math.cos(v * 2) * 0.8);
+      const w2 = Math.cos(v * 5 - Math.sin(u * 3) * 0.7) * 0.65;
+      const w3 = Math.sin((u + v) * 7) * 0.32;
+      const w4 = Math.cos((u * 2 - v * 6) + 1.2) * 0.25;
+      const h = THREE.MathUtils.clamp(0.5 + (w1 + w2 + w3 + w4) * 0.22, 0, 1);
+      const val = Math.round(h * 255);
+      const idx = (y * size + x) * 4;
+      data[idx] = val;
+      data[idx + 1] = val;
+      data[idx + 2] = val;
+      data[idx + 3] = 255;
+    }
+  }
+  heightCtx.putImageData(img, 0, 0);
+
+  const normalMap = heightCanvasToNormalTexture(
+    heightCanvas,
+    2.4,
+    THREE.RepeatWrapping,
+    THREE.RepeatWrapping,
+    maxAnisotropy,
+  );
+  normalMap.repeat.set(14, 14);
+  return normalMap;
+}
+
+/**
+ * Brushed concrete & galvanized barrier normal map for trackside walls and structures.
+ */
+export function createConcreteNormalTexture(maxAnisotropy: number): THREE.DataTexture {
+  const w = 256;
+  const h = 128;
+  const [heightCanvas, heightCtx] = makeCanvas(w, h);
+  heightCtx.fillStyle = '#808080';
+  heightCtx.fillRect(0, 0, w, h);
+
+  let seed = 2049;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  for (let i = 0; i < 3200; i++) {
+    const x = rand() * w;
+    const y = rand() * h;
+    const v = 96 + Math.floor(rand() * 64);
+    heightCtx.fillStyle = `rgb(${v},${v},${v})`;
+    heightCtx.fillRect(x, y, 2, 2);
+  }
+  heightCtx.fillStyle = '#b8b8b8';
+  heightCtx.fillRect(0, 38, w, 10);
+  heightCtx.fillStyle = '#505050';
+  heightCtx.fillRect(0, 70, w, 8);
+
+  return heightCanvasToNormalTexture(
+    heightCanvas,
+    1.7,
+    THREE.RepeatWrapping,
+    THREE.ClampToEdgeWrapping,
+    maxAnisotropy,
+  );
+}
+
+/**
+ * High-contrast motorsport braking distance marker board ("200", "100", "50").
+ */
+export function createBrakingBoardTexture(
+  distanceLabel: string,
+  maxAnisotropy: number,
+): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(128, 128);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 128, 128);
+
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 118, 118);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '700 54px "Chakra Petch", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(distanceLabel, 64, 58);
+
+  ctx.fillStyle = '#dc2626';
+  ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('METERS', 64, 98);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+/**
+ * Soft radial puff texture for GPU-instanced smoke, dust, spark halos, and nitrous flames.
+ */
+export function createSoftParticleTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(128, 128);
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+  grad.addColorStop(0.28, 'rgba(255, 255, 255, 0.85)');
+  grad.addColorStop(0.62, 'rgba(255, 255, 255, 0.34)');
+  grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * True Floating-Point Procedural HDRI Equirectangular Environment Map (FloatType).
+ * Encodes physically plausible linear sky radiance, intense >18.0 solar disk,
+ * Mie aureole, sunlit cloud bands, and grounded alpine valley bounce for crisp PBR IBL.
+ */
+export function createAlpineHDRITexture(sunDir: THREE.Vector3): THREE.DataTexture {
+  const width = 256;
+  const height = 128;
+  const data = new Float32Array(width * height * 4);
+  const dir = new THREE.Vector3();
+  const sunN = sunDir.clone().normalize();
+
+  for (let y = 0; y < height; y++) {
+    const v = (y + 0.5) / height;
+    const phi = (1 - v) * Math.PI;
+    const sinPhi = Math.sin(phi);
+    const cosPhi = Math.cos(phi);
+
+    for (let x = 0; x < width; x++) {
+      const u = (x + 0.5) / width;
+      const theta = u * Math.PI * 2;
+      dir.set(-sinPhi * Math.sin(theta), cosPhi, -sinPhi * Math.cos(theta)).normalize();
+
+      const elev = dir.y;
+      let r = 0;
+      let g = 0;
+      let b = 0;
+
+      if (elev >= 0) {
+        const h = Math.pow(1 - elev, 2.4);
+        r = THREE.MathUtils.lerp(0.24, 1.42, h);
+        g = THREE.MathUtils.lerp(0.56, 1.62, h);
+        b = THREE.MathUtils.lerp(1.45, 1.98, h);
+
+        const horizonBand = Math.exp(-elev * 7.5);
+        r += horizonBand * 0.65;
+        g += horizonBand * 0.42;
+        b += horizonBand * 0.22;
+
+        const cloudNoise =
+          Math.sin(theta * 5 + elev * 9) * 0.5 +
+          Math.cos(theta * 11 - elev * 14) * 0.35 +
+          Math.sin(theta * 17) * 0.15;
+        if (cloudNoise > 0.28 && elev > 0.08 && elev < 0.68) {
+          const cBoost = (cloudNoise - 0.28) * 1.45;
+          r += cBoost * 1.4;
+          g += cBoost * 1.35;
+          b += cBoost * 1.28;
+        }
+      } else {
+        const groundFactor = Math.min(1, -elev * 3.5);
+        r = THREE.MathUtils.lerp(0.45, 0.12, groundFactor);
+        g = THREE.MathUtils.lerp(0.52, 0.16, groundFactor);
+        b = THREE.MathUtils.lerp(0.42, 0.14, groundFactor);
+      }
+
+      const sunDot = Math.max(0, dir.dot(sunN));
+      const mieGlow = Math.pow(sunDot, 16) * 2.4 + Math.pow(sunDot, 96) * 7.5;
+      const sunDisc = sunDot > 0.9965 ? 18.0 * THREE.MathUtils.smoothstep(sunDot, 0.9965, 0.9992) : 0;
+      r += mieGlow * 1.15 + sunDisc * 1.05;
+      g += mieGlow * 0.98 + sunDisc * 0.96;
+      b += mieGlow * 0.72 + sunDisc * 0.82;
+
+      const idx = (y * width + x) * 4;
+      data[idx] = r;
+      data[idx + 1] = g;
+      data[idx + 2] = b;
+      data[idx + 3] = 1.0;
+    }
+  }
+
+  const hdrTex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.FloatType);
+  hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+  hdrTex.minFilter = THREE.LinearFilter;
+  hdrTex.magFilter = THREE.LinearFilter;
+  hdrTex.needsUpdate = true;
+  return hdrTex;
+}
+
