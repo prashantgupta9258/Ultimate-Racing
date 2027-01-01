@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { CarPhysicsState } from './types';
-import { createSoftParticleTexture } from './textures';
+import { createRoadStreakTexture, createSoftParticleTexture } from './textures';
 
 type SmokeKind = 'smoke' | 'dust';
 type GlowKind = 'spark' | 'boost' | 'mote';
@@ -19,27 +19,43 @@ interface ParticleSlot<K extends string> {
   kind: K;
 }
 
+interface StreakSlot {
+  ahead: number;
+  side: number;
+  height: number;
+  speedMul: number;
+  width: number;
+}
+
 /**
- * Dual-batch GPU-instanced soft billboard particle system:
+ * Dual-batch GPU-instanced soft billboard particle system + road motion-blur streaks:
  * - Normal-blended volumetric tire smoke & gravel dust puffs
- * - HDR additive emissive sparks, nitrous plasma trails, and sunlit dust motes (bloom-ready)
+ * - HDR additive emissive sparks, nitrous plasma trails, and moonlit atmospheric dust motes
+ * - High-speed 3D motion-blur streak ribbons hugging the asphalt surface
  * Zero per-frame allocations.
  */
 export class RacingParticles {
   public readonly group = new THREE.Group();
 
   private readonly isMobileDevice: boolean;
+  private readonly isLowEndDevice: boolean;
   private readonly maxSmoke: number;
   private readonly maxGlow: number;
+  private readonly maxStreaks: number;
   private readonly smokeSlots: Array<ParticleSlot<SmokeKind>> = [];
   private readonly glowSlots: Array<ParticleSlot<GlowKind>> = [];
+  private readonly streakSlots: StreakSlot[] = [];
 
   private readonly smokeMesh: THREE.InstancedMesh;
   private readonly glowMesh: THREE.InstancedMesh;
+  private readonly streakMesh: THREE.InstancedMesh;
   private readonly geometry: THREE.PlaneGeometry;
+  private readonly streakGeo: THREE.PlaneGeometry;
   private readonly softTex: THREE.CanvasTexture;
+  private readonly streakTex: THREE.CanvasTexture;
   private readonly smokeMat: THREE.MeshBasicMaterial;
   private readonly glowMat: THREE.MeshBasicMaterial;
+  private readonly streakMat: THREE.MeshBasicMaterial;
 
   private readonly dummy = new THREE.Object3D();
   private readonly defaultQuat = new THREE.Quaternion();
@@ -50,19 +66,28 @@ export class RacingParticles {
   private readonly boostCoreColor = new THREE.Color().setRGB(3.2, 3.6, 4.2);
   private readonly moteColor = new THREE.Color().setRGB(0.92, 0.84, 0.66);
 
+  private readonly streakColor = new THREE.Color(0xcbd5e1);
+  private readonly streakBoostColor = new THREE.Color(0x7dd3fc);
+
   private smokeAccumulator = 0;
   private dustAccumulator = 0;
   private boostAccumulator = 0;
   private moteAccumulator = 0;
   private nextSmokeSlot = 0;
   private nextGlowSlot = 0;
+  private lastStreakBoost: boolean | null = null;
 
-  constructor(isMobileDevice = false) {
+  constructor(isMobileDevice = false, isLowEndDevice = false) {
     this.isMobileDevice = isMobileDevice;
-    this.maxSmoke = isMobileDevice ? 72 : 112;
-    this.maxGlow = isMobileDevice ? 72 : 112;
+    this.isLowEndDevice = isLowEndDevice;
+    this.maxSmoke = isLowEndDevice ? 40 : isMobileDevice ? 68 : 96;
+    this.maxGlow = isLowEndDevice ? 44 : isMobileDevice ? 72 : 104;
+    this.maxStreaks = isLowEndDevice ? 14 : isMobileDevice ? 22 : 32;
     this.softTex = createSoftParticleTexture();
+    this.streakTex = createRoadStreakTexture();
     this.geometry = new THREE.PlaneGeometry(1, 1);
+    this.streakGeo = new THREE.PlaneGeometry(1, 1);
+    this.streakGeo.rotateX(-Math.PI / 2);
 
     this.smokeMat = new THREE.MeshBasicMaterial({
       map: this.softTex,
@@ -84,10 +109,22 @@ export class RacingParticles {
       side: THREE.DoubleSide,
     });
 
+    this.streakMat = new THREE.MeshBasicMaterial({
+      map: this.streakTex,
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
     this.smokeMesh = new THREE.InstancedMesh(this.geometry, this.smokeMat, this.maxSmoke);
     this.glowMesh = new THREE.InstancedMesh(this.geometry, this.glowMat, this.maxGlow);
+    this.streakMesh = new THREE.InstancedMesh(this.streakGeo, this.streakMat, this.maxStreaks);
     this.smokeMesh.frustumCulled = false;
     this.glowMesh.frustumCulled = false;
+    this.streakMesh.frustumCulled = false;
 
     this.dummy.scale.setScalar(0);
     this.dummy.updateMatrix();
@@ -128,12 +165,28 @@ export class RacingParticles {
       this.glowMesh.setColorAt(i, this.sparkColor);
     }
 
+    for (let i = 0; i < this.maxStreaks; i++) {
+      const sideMag = 2.6 + Math.random() * 29.0;
+      const sideSign = i % 2 === 0 ? 1 : -1;
+      this.streakSlots.push({
+        ahead: -12 + Math.random() * 88,
+        side: sideSign * sideMag,
+        height: 0.09 + Math.random() * 0.42,
+        speedMul: 0.85 + Math.random() * 0.45,
+        width: 0.14 + Math.random() * 0.22,
+      });
+      this.streakMesh.setMatrixAt(i, this.dummy.matrix);
+      this.streakMesh.setColorAt(i, this.streakColor);
+    }
+
     this.smokeMesh.instanceMatrix.needsUpdate = true;
     this.glowMesh.instanceMatrix.needsUpdate = true;
+    this.streakMesh.instanceMatrix.needsUpdate = true;
     if (this.smokeMesh.instanceColor) this.smokeMesh.instanceColor.needsUpdate = true;
     if (this.glowMesh.instanceColor) this.glowMesh.instanceColor.needsUpdate = true;
+    if (this.streakMesh.instanceColor) this.streakMesh.instanceColor.needsUpdate = true;
 
-    this.group.add(this.smokeMesh, this.glowMesh);
+    this.group.add(this.smokeMesh, this.glowMesh, this.streakMesh);
   }
 
   private emitSmoke(
@@ -349,20 +402,20 @@ export class RacingParticles {
       }
     }
 
-    // 5. Drifting sunlit atmospheric dust motes around the camera/car (desktop only to keep mobile tile-GPU fillrate maximal)
-    if (cameraPos && !this.isMobileDevice) {
-      this.moteAccumulator += clampedDt * 6;
+    // 5. Drifting moonlit atmospheric dust motes around the camera/car (skipped on low-end/Android 7)
+    if (cameraPos && !this.isLowEndDevice) {
+      this.moteAccumulator += clampedDt * (this.isMobileDevice ? 4.5 : 8.5);
       while (this.moteAccumulator >= 1) {
         this.moteAccumulator -= 1;
         this.emitGlow(
-          cameraPos.x + (Math.random() - 0.5) * 28,
-          1.0 + Math.random() * 6.5,
-          cameraPos.z + (Math.random() - 0.5) * 28,
-          (Math.random() - 0.5) * 0.6,
-          0.12 + Math.random() * 0.25,
-          (Math.random() - 0.5) * 0.6,
-          1.8 + Math.random() * 1.2,
-          0.14 + Math.random() * 0.1,
+          cameraPos.x + (Math.random() - 0.5) * 32,
+          0.6 + Math.random() * 6.5,
+          cameraPos.z + (Math.random() - 0.5) * 32,
+          (Math.random() - 0.5) * 0.7,
+          0.1 + Math.random() * 0.28,
+          (Math.random() - 0.5) * 0.7,
+          1.7 + Math.random() * 1.1,
+          0.16 + Math.random() * 0.12,
           'mote',
         );
       }
@@ -447,12 +500,57 @@ export class RacingParticles {
     if (glowUpdated) {
       this.glowMesh.instanceMatrix.needsUpdate = true;
     }
+
+    // 6. Road-hugging 3D motion-blur streaks stretching along asphalt at high speeds
+    const speedNorm = THREE.MathUtils.clamp((car.speedKmh - 65) / 220, 0, 1);
+    const boostNow = Boolean(car.isBoosting);
+    const boostAdd = boostNow ? 0.25 : 0;
+    const streakIntensity = THREE.MathUtils.clamp(speedNorm + boostAdd, 0, 1);
+    if (streakIntensity > 0.02) {
+      this.streakMesh.visible = true;
+      this.streakMat.opacity = streakIntensity * (boostNow ? 0.52 : 0.36);
+      const scrollSpeed = Math.max(24, car.speedKmh * 0.42);
+      const streakLength = 3.2 + streakIntensity * 14.5;
+      const colorChanged = this.lastStreakBoost !== boostNow;
+      if (colorChanged) {
+        this.lastStreakBoost = boostNow;
+      }
+      const targetColor = boostNow ? this.streakBoostColor : this.streakColor;
+
+      for (let i = 0; i < this.maxStreaks; i++) {
+        const s = this.streakSlots[i];
+        s.ahead -= scrollSpeed * s.speedMul * clampedDt;
+        if (s.ahead < -14) {
+          s.ahead += 88;
+          s.side = (i % 2 === 0 ? 1 : -1) * (2.6 + Math.random() * 29.0);
+        }
+        const sx = car.position.x + sinY * s.ahead + cosY * s.side;
+        const sz = car.position.z + cosY * s.ahead - sinY * s.side;
+        this.dummy.position.set(sx, s.height, sz);
+        this.dummy.rotation.set(0, car.yaw, 0);
+        this.dummy.scale.set(s.width, 1, streakLength);
+        this.dummy.updateMatrix();
+        this.streakMesh.setMatrixAt(i, this.dummy.matrix);
+        if (colorChanged) {
+          this.streakMesh.setColorAt(i, targetColor);
+        }
+      }
+      this.streakMesh.instanceMatrix.needsUpdate = true;
+      if (colorChanged && this.streakMesh.instanceColor) {
+        this.streakMesh.instanceColor.needsUpdate = true;
+      }
+    } else {
+      this.streakMesh.visible = false;
+    }
   }
 
   public dispose(): void {
     this.geometry.dispose();
+    this.streakGeo.dispose();
     this.smokeMat.dispose();
     this.glowMat.dispose();
+    this.streakMat.dispose();
     this.softTex.dispose();
+    this.streakTex.dispose();
   }
 }

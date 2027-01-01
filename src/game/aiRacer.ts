@@ -388,9 +388,10 @@ export class AIRacer {
     }
     immediateLateralRepulse = THREE.MathUtils.clamp(immediateLateralRepulse, -0.55, 0.55);
 
-    // Run full 20-band curvature + 30-car proximity + 21-lane 3-stage DP planner every 2 frames (faster response!)
+    // Stagger heavy 20-band curvature + 30-car proximity + 21-lane 3-stage DP planner strictly across 3 frames
+    // (immediateLateralRepulse still runs every single frame directly on steering!)
     this.plannerFrame++;
-    const runTacticalPlanner = this.plannerFrame % 2 === 0 || this.plannerFrame <= 1 || Math.abs(immediateLateralRepulse) > 0.1;
+    const runTacticalPlanner = this.plannerFrame % 3 === 0 || this.plannerFrame <= 1;
 
     if (runTacticalPlanner) {
       let nearSignedCurv = 0;

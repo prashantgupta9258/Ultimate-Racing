@@ -434,8 +434,8 @@ export class RaceManager {
       this.resolveCarCollisions(result);
     }
 
-    // 4. Sync GPU-instanced matrices for all 29 AI cars in one batch pass
-    if (isPlaying || isFinished || !canMove) {
+    // 4. Sync GPU-instanced matrices for all 29 AI cars in one batch pass only while moving/finishing
+    if ((isPlaying && canMove) || isFinished) {
       for (let i = 0; i < this.aiRacers.length; i++) {
         this.aiBatch.updateCar(i, this.aiRacers[i].state);
       }

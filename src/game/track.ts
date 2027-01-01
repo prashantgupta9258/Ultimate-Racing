@@ -60,7 +60,7 @@ export class RaceTrack {
     sampleIndex: 0,
   };
 
-  constructor(maxAnisotropy: number) {
+  constructor(maxAnisotropy: number, isLowEndDevice = false) {
     this.group.name = 'RaceTrackGroup';
 
     // COMPACT HALF-LENGTH (~6.84 km) HARD & VERY HARD TECHNICAL CIRCUIT
@@ -137,7 +137,7 @@ export class RaceTrack {
     this.totalLength = this.curve.getLength();
 
     this.buildSampleTable();
-    this.buildTrackMeshes(maxAnisotropy);
+    this.buildTrackMeshes(maxAnisotropy, isLowEndDevice);
   }
 
   private buildSampleTable(): void {
@@ -482,7 +482,7 @@ export class RaceTrack {
     };
   }
 
-  private buildTrackMeshes(maxAnisotropy: number): void {
+  private buildTrackMeshes(maxAnisotropy: number, isLowEndDevice = false): void {
     const {
       map: asphaltMap,
       normalMap: asphaltNormal,
@@ -529,24 +529,24 @@ export class RaceTrack {
     );
     const roadMat = new THREE.MeshStandardMaterial({
       map: asphaltMap,
-      normalMap: asphaltNormal,
-      normalScale: new THREE.Vector2(0.65, 0.65),
-      roughnessMap: asphaltRoughness,
-      roughness: 0.9,
-      metalness: 0.04,
+      normalMap: isLowEndDevice ? null : asphaltNormal,
+      normalScale: new THREE.Vector2(1.05, 1.05),
+      roughnessMap: isLowEndDevice ? null : asphaltRoughness,
+      roughness: 0.86,
+      metalness: 0.05,
       envMapIntensity: 0,
     });
     const roadMesh = new THREE.Mesh(roadGeo, roadMat);
-    roadMesh.receiveShadow = true;
+    roadMesh.receiveShadow = !isLowEndDevice;
     this.group.add(roadMesh);
     this.disposableGeometries.push(roadGeo);
     this.disposableMaterials.push(roadMat);
 
     // 2. Shoulder runoff strips
     const shoulderMat = new THREE.MeshStandardMaterial({
-      color: 0x3f4650,
-      normalMap: concreteNormal,
-      normalScale: new THREE.Vector2(0.42, 0.42),
+      color: 0x3b424d,
+      normalMap: isLowEndDevice ? null : concreteNormal,
+      normalScale: new THREE.Vector2(0.62, 0.62),
       roughness: 0.9,
       metalness: 0.06,
     });
@@ -575,8 +575,8 @@ export class RaceTrack {
     // 3. Raised beveled red-and-white racing curbs
     const curbMat = new THREE.MeshStandardMaterial({
       map: curbTex,
-      normalMap: concreteNormal,
-      normalScale: new THREE.Vector2(0.35, 0.35),
+      normalMap: isLowEndDevice ? null : concreteNormal,
+      normalScale: new THREE.Vector2(0.55, 0.55),
       roughness: 0.72,
       metalness: 0.05,
     });
@@ -605,8 +605,8 @@ export class RaceTrack {
     // 4. Continuous 3D Safety Barriers on both sides with concrete/steel normal texture
     const barrierMat = new THREE.MeshStandardMaterial({
       map: barrierTex,
-      normalMap: concreteNormal,
-      normalScale: new THREE.Vector2(0.75, 0.75),
+      normalMap: isLowEndDevice ? null : concreteNormal,
+      normalScale: new THREE.Vector2(0.95, 0.95),
       roughness: 0.56,
       metalness: 0.3,
     });
@@ -622,8 +622,9 @@ export class RaceTrack {
     this.disposableGeometries.push(leftBarrierGeo, rightBarrierGeo);
     this.disposableMaterials.push(barrierMat);
 
-    // Instanced metallic barrier fence posts
+    // Instanced metallic barrier fence posts & corner tire-barrier stacks
     this.buildBarrierPosts();
+    this.buildCornerTireBarriers();
 
     // 5. Start / Finish zone, 30-car starting grid & wide gantry arch
     this.buildStartFinishZone(startFinishTex, gantryBannerTex);
@@ -973,6 +974,58 @@ export class RaceTrack {
     this.disposableMaterials.push(postMat);
   }
 
+  private buildCornerTireBarriers(): void {
+    const placements: Array<{ x: number; z: number; isRed: boolean }> = [];
+    for (let i = 6; i < this.sampleCount - 6; i += 2) {
+      const s = this.samples[i];
+      if (Math.abs(s.curvature) < 0.14) continue;
+      const outerSide = s.curvature < 0 ? -1 : 1;
+      const off = outerSide * (this.barrierOffset - 0.65);
+      placements.push({
+        x: s.point.x + s.right.x * off,
+        z: s.point.z + s.right.z * off,
+        isRed: (i / 2) % 2 === 0,
+      });
+    }
+    if (placements.length === 0) return;
+
+    const tireGeo = new THREE.TorusGeometry(0.42, 0.2, 8, 12);
+    tireGeo.rotateX(Math.PI / 2);
+    const tireStackMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.85,
+      metalness: 0.05,
+    });
+    const inst = new THREE.InstancedMesh(tireGeo, tireStackMat, placements.length * 2);
+    const dummy = new THREE.Object3D();
+    const redColor = new THREE.Color(0xdc2626);
+    const whiteColor = new THREE.Color(0xe2e8f0);
+    const darkRubber = new THREE.Color(0x1f2937);
+
+    let idx = 0;
+    for (let i = 0; i < placements.length; i++) {
+      const p = placements[i];
+      dummy.position.set(p.x, 0.22, p.z);
+      dummy.rotation.set(0, i * 0.4, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      inst.setMatrixAt(idx, dummy.matrix);
+      inst.setColorAt(idx++, darkRubber);
+
+      dummy.position.set(p.x, 0.62, p.z);
+      dummy.updateMatrix();
+      inst.setMatrixAt(idx, dummy.matrix);
+      inst.setColorAt(idx++, p.isRed ? redColor : whiteColor);
+    }
+
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    inst.computeBoundingSphere();
+    this.group.add(inst);
+    this.disposableGeometries.push(tireGeo);
+    this.disposableMaterials.push(tireStackMat);
+  }
+
   private buildStartFinishZone(
     startFinishTex: THREE.CanvasTexture,
     bannerTex: THREE.CanvasTexture,
@@ -1112,6 +1165,23 @@ export class RaceTrack {
     bannerBoard.position.set(0, 11.55, 0);
 
     startGroup.add(topBeam, lowerBeam, bannerBoard);
+
+    // Instanced diagonal steel truss struts spanning across the overhead gantry arch
+    const strutGeo = new THREE.BoxGeometry(0.24, 4.4, 0.24);
+    const strutCount = 16;
+    const strutInst = new THREE.InstancedMesh(strutGeo, steelMat, strutCount);
+    for (let si = 0; si < strutCount; si++) {
+      const sx = -spanHalf + 3.0 + (si / (strutCount - 1)) * (spanHalf * 2 - 6.0);
+      dummy.position.set(sx, 11.55, -0.78);
+      dummy.rotation.set(0, 0, si % 2 === 0 ? 0.56 : -0.56);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      strutInst.setMatrixAt(si, dummy.matrix);
+    }
+    strutInst.instanceMatrix.needsUpdate = true;
+    strutInst.computeBoundingSphere();
+    startGroup.add(strutInst);
+    this.disposableGeometries.push(strutGeo);
 
     // Instanced start signal pods & lamps (2 draw calls instead of 10)
     const podInst = new THREE.InstancedMesh(signalPodGeo, steelMat, 5);

@@ -38,18 +38,32 @@ export interface EngineCallbacks {
   onWebglError?: (message: string) => void;
 }
 
-function detectSoftwareWebGL(): boolean {
+interface GraphicsProfile {
+  isSoftwareGl: boolean;
+  isLowEndGpu: boolean;
+}
+
+function probeGraphicsProfile(): GraphicsProfile {
   try {
     const probeCanvas = document.createElement('canvas');
     const gl = probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl');
-    if (!gl) return true;
+    if (!gl) return { isSoftwareGl: true, isLowEndGpu: true };
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpu = String(gl.getParameter(param) ?? '');
+    const maxTexSize = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE) ?? 4096);
+    const maxVertUniforms = Number(gl.getParameter(gl.MAX_VERTEX_UNIFORM_VECTORS) ?? 256);
     gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+
+    const isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    const isLowEndGpu =
+      isSoftwareGl ||
+      maxTexSize <= 4096 ||
+      maxVertUniforms < 256 ||
+      /Adreno \(TM\) [345]\d\d|Mali-[4GT]\d\d|PowerVR/i.test(gpu);
+    return { isSoftwareGl, isLowEndGpu };
   } catch {
-    return false;
+    return { isSoftwareGl: false, isLowEndGpu: false };
   }
 }
 
@@ -58,6 +72,17 @@ function detectMobileOrTablet(): boolean {
   const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
   const uaMobile = /Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(navigator.userAgent);
   return coarse || uaMobile;
+}
+
+function detectLowEndDevice(isMobileDevice: boolean, isLowEndGpu: boolean): boolean {
+  if (isLowEndGpu) return true;
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isLegacyAndroid = /Android\s+[4-8](?:\.|$|\s|;)/i.test(ua);
+  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  const lowRam = typeof mem === 'number' && mem <= 3;
+  const lowMobileCores = isMobileDevice && (navigator.hardwareConcurrency ?? 8) <= 4;
+  return isLegacyAndroid || lowRam || lowMobileCores;
 }
 
 /**
@@ -70,10 +95,15 @@ export class RacingEngine {
   private readonly callbacks: EngineCallbacks;
   private readonly isSoftwareGl: boolean;
   private readonly isMobileDevice: boolean;
+  private readonly isLowEndDevice: boolean;
 
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly sunLight: THREE.DirectionalLight;
+  private readonly overlayScene: THREE.Scene;
+  private readonly overlayCamera: THREE.OrthographicCamera;
+  private readonly overlayGeo: THREE.PlaneGeometry;
+  private readonly overlayMat: THREE.ShaderMaterial;
 
   private readonly track: RaceTrack;
   private readonly environment: RacingEnvironment;
@@ -105,12 +135,8 @@ export class RacingEngine {
   private readonly maxSessionMs = 10 * 60 * 1000;
   private sessionElapsedMs = 0;
 
-  // Screen Wake Lock state & adaptive DPR scaling for 150+ FPS target
-  private viewportWidth = 1280;
-  private viewportHeight = 720;
+  // Screen Wake Lock state & locked clean DPR (zero mid-race framebuffer reallocations)
   private currentDpr = 1;
-  private frameWorkEmaMs = 2.0;
-  private dprAdjustCooldown = 0;
   private wakeLockSentinel: { release: () => Promise<void> } | null = null;
 
   public readonly minimapData: MinimapData;
@@ -118,31 +144,38 @@ export class RacingEngine {
   constructor(container: HTMLElement, callbacks: EngineCallbacks) {
     this.container = container;
     this.callbacks = callbacks;
-    this.isSoftwareGl = detectSoftwareWebGL();
+    const gpuProfile = probeGraphicsProfile();
+    this.isSoftwareGl = gpuProfile.isSoftwareGl;
     this.isMobileDevice = detectMobileOrTablet();
+    this.isLowEndDevice = detectLowEndDevice(this.isMobileDevice, gpuProfile.isLowEndGpu);
     this.savedCustomization = loadCarCustomization();
     this.personalBestLapMs = loadTimeTrialBestLap();
     this.controllerMode = loadControllerMode();
 
     const width = Math.max(container.clientWidth, window.innerWidth, 320);
     const height = Math.max(container.clientHeight, window.innerHeight, 240);
-    this.viewportWidth = width;
-    this.viewportHeight = height;
 
-    // 1. Direct swapchain hardware-accelerated WebGLRenderer — zero offscreen FBO copies for 150+ FPS
-    const maxDpr = this.isSoftwareGl ? 1 : this.isMobileDevice ? 0.95 : 1.15;
-    const enableShadows = !this.isSoftwareGl;
+    // 1. Direct swapchain hardware-accelerated WebGLRenderer — locked DPR & zero MSAA on Android 7/low-end
+    const maxDpr = this.isSoftwareGl
+      ? 1
+      : this.isLowEndDevice
+        ? 0.72
+        : this.isMobileDevice
+          ? 0.85
+          : 1.0;
+    const enableShadows = !this.isSoftwareGl && !this.isLowEndDevice;
 
     this.renderer = new THREE.WebGLRenderer({
       alpha: false,
-      antialias: !this.isSoftwareGl,
+      antialias: !this.isSoftwareGl && !this.isLowEndDevice,
       powerPreference: 'high-performance',
       stencil: false,
       depth: true,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.16;
+    this.renderer.autoClear = false;
     this.currentDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.renderer.setPixelRatio(this.currentDpr);
     this.renderer.setSize(width, height);
@@ -154,45 +187,98 @@ export class RacingEngine {
 
     container.appendChild(this.renderer.domElement);
 
-    // 2. Scene and sunlit alpine horizon fog matching sky dome mist (no reflection probes)
+    // 2. Scene and moonlit alpine horizon fog matching sky dome twilight mist (no reflection probes)
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xc8dff4);
-    this.scene.fog = new THREE.FogExp2(0xd4e5f5, 0.00038);
+    this.scene.background = new THREE.Color(0x16243d);
+    this.scene.fog = new THREE.FogExp2(0x1a2c48, 0.00046);
     this.scene.environment = null;
 
-    // 3. Soft afternoon sunlight + cool azure sky / warm valley bounce contrast
-    const hemiLight = new THREE.HemisphereLight(0x93cbff, 0x45583a, 1.24);
+    // 3. Moonlit silver-blue key light + cool sky / valley bounce + warm trackside rim contrast
+    const hemiLight = new THREE.HemisphereLight(0x7ca4e6, 0x22332a, 1.38);
     hemiLight.position.set(0, 180, 0);
     this.scene.add(hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff0d4, 2.95);
-    this.sunLight.position.set(-78, 125, 68);
+    this.sunLight = new THREE.DirectionalLight(0xe0edff, 2.75);
+    this.sunLight.position.set(-110, 145, -160);
     this.sunLight.castShadow = enableShadows;
-    const shadowRes = this.isMobileDevice ? 512 : 1024;
+    const shadowRes = 512;
     this.sunLight.shadow.mapSize.width = shadowRes;
     this.sunLight.shadow.mapSize.height = shadowRes;
     this.sunLight.shadow.camera.near = 35;
-    this.sunLight.shadow.camera.far = 210;
-    const shadowBounds = 22;
+    this.sunLight.shadow.camera.far = 250;
+    const shadowBounds = 20;
     this.sunLight.shadow.camera.left = -shadowBounds;
     this.sunLight.shadow.camera.right = shadowBounds;
     this.sunLight.shadow.camera.top = shadowBounds;
     this.sunLight.shadow.camera.bottom = -shadowBounds;
     this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.024;
+    this.sunLight.shadow.normalBias = 0.025;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    const rimLight = new THREE.DirectionalLight(0x9fd0ff, 0.82);
-    rimLight.position.set(140, 65, -110);
+    const rimLight = new THREE.DirectionalLight(0xffdfb8, 0.92);
+    rimLight.position.set(130, 75, 110);
     this.scene.add(rimLight);
 
+    // 3b. Lightweight 1-quad screen overlay for optical dark-corner vignette & high-speed radial motion-blur streaks
+    this.overlayScene = new THREE.Scene();
+    this.overlayCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.overlayGeo = new THREE.PlaneGeometry(2, 2);
+    this.overlayMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uSpeedFactor: { value: 0 },
+        uBoostFactor: { value: 0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uSpeedFactor;
+        uniform float uBoostFactor;
+        varying vec2 vUv;
+        void main() {
+          vec2 c = (vUv - 0.5) * vec2(1.18, 1.06);
+          float distSq = dot(c, c);
+
+          // Fast polynomial optical dark-corner lens vignette (zero sqrt/atan/pow)
+          float vig = smoothstep(0.14, 0.86, distSq);
+          float cornerAlpha = vig * (0.48 + uSpeedFactor * 0.14);
+
+          // Trig-free speed-driven radial corner streaks
+          float streak = 0.0;
+          if (uSpeedFactor > 0.08 && distSq > 0.18) {
+            float invSum = 1.0 / (abs(c.x) + abs(c.y) + 0.001);
+            float rayPhase = abs(fract((c.x * invSum * 11.0 + c.y * invSum * 7.0) + uTime * 1.4) - 0.5) * 2.0;
+            float raySharp = rayPhase * rayPhase;
+            float raySharp4 = raySharp * raySharp;
+            streak = raySharp4 * vig * (uSpeedFactor * 0.42 + uBoostFactor * 0.34);
+          }
+
+          vec3 cornerCol = vec3(0.01, 0.02, 0.045);
+          vec3 streakCol = mix(vec3(0.75, 0.86, 1.0), vec3(0.38, 0.84, 1.0), uBoostFactor);
+          vec3 outCol = mix(cornerCol, streakCol, clamp(streak * 2.2, 0.0, 1.0));
+          float outAlpha = clamp(cornerAlpha + streak * 0.52, 0.0, 0.82);
+          gl_FragColor = vec4(outCol, outAlpha);
+        }
+      `,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const overlayQuad = new THREE.Mesh(this.overlayGeo, this.overlayMat);
+    overlayQuad.frustumCulled = false;
+    this.overlayScene.add(overlayQuad);
+
     // 4. Build Track, Scenic Environment, Player Car (with saved livery), Physics, RaceManager, Camera, Particles & Audio
-    const maxAnisotropy = Math.min(
-      this.renderer.capabilities.getMaxAnisotropy(),
-      4,
-    );
-    this.track = new RaceTrack(maxAnisotropy);
+    const maxCap = this.renderer.capabilities.getMaxAnisotropy();
+    const maxAnisotropy = this.isLowEndDevice ? 1 : this.isMobileDevice ? Math.min(maxCap, 2) : Math.min(maxCap, 4);
+    this.track = new RaceTrack(maxAnisotropy, this.isLowEndDevice);
     this.scene.add(this.track.group);
     this.minimapData = this.track.getMinimapData(152, 14);
 
@@ -201,6 +287,7 @@ export class RacingEngine {
       maxAnisotropy,
       this.isSoftwareGl,
       this.isMobileDevice,
+      this.isLowEndDevice,
     );
     this.scene.add(this.environment.group);
 
@@ -221,7 +308,7 @@ export class RacingEngine {
     this.cameraSystem = new RacingCameraSystem(width / height);
     this.cameraSystem.update(this.physics.state, 'menu', 0.016);
 
-    this.particles = new RacingParticles(this.isMobileDevice);
+    this.particles = new RacingParticles(this.isMobileDevice, this.isLowEndDevice);
     this.scene.add(this.particles.group);
 
     this.audio = new RacingAudioEngine();
@@ -625,10 +712,10 @@ export class RacingEngine {
     // 5. Sync visual player car mesh with physics state
     this.carModel.syncWithPhysics(this.physics.state);
 
-    // 6. Keep directional sun shadow frustum centered around player car (when shadows enabled)
+    // 6. Keep directional moonlit soft-shadow frustum centered around player car (when shadows enabled)
     const carPos = this.physics.state.position;
     if (this.sunLight.castShadow) {
-      this.sunLight.position.set(carPos.x - 78, 125, carPos.z + 68);
+      this.sunLight.position.set(carPos.x - 110, 145, carPos.z - 160);
       this.sunLight.target.position.set(carPos.x, 0, carPos.z);
     }
 
@@ -688,35 +775,22 @@ export class RacingEngine {
       }
     }
 
-    // 10. Direct forward swapchain render (zero composer FBO passes for maximum FPS)
+    // 10. Direct forward swapchain render + 1-quad dark-corners & speed-streak overlay (zero FBO copies)
+    const speedFactor = isPlaying
+      ? THREE.MathUtils.clamp((this.physics.state.speedKmh - 65) / 225, 0, 1)
+      : 0;
+    const boostFactor = isPlaying && this.physics.state.isBoosting ? 1 : 0;
+    this.overlayMat.uniforms.uTime.value = this.elapsedSeconds;
+    this.overlayMat.uniforms.uSpeedFactor.value = speedFactor;
+    this.overlayMat.uniforms.uBoostFactor.value = boostFactor;
+
+    this.renderer.clear();
     this.renderer.render(this.scene, this.cameraSystem.camera);
+    this.renderer.render(this.overlayScene, this.overlayCamera);
 
-    // 10b. Adaptive DPR governor to protect 150+ FPS (< 6.6ms) budget across Mobile, Tablet, and Desktop
-    if (!this.isSoftwareGl) {
-      const workMs = performance.now() - now;
-      this.frameWorkEmaMs = this.frameWorkEmaMs * 0.9 + workMs * 0.1;
-      this.dprAdjustCooldown -= dt;
-      if (this.dprAdjustCooldown <= 0) {
-        const maxDpr = Math.min(window.devicePixelRatio || 1, this.isMobileDevice ? 0.95 : 1.15);
-        const minDpr = this.isMobileDevice ? 0.72 : 0.85;
-        let nextDpr = this.currentDpr;
-        if (this.frameWorkEmaMs > 4.6 && this.currentDpr > minDpr + 0.01) {
-          nextDpr = Math.max(minDpr, this.currentDpr - 0.08);
-        } else if (this.frameWorkEmaMs < 2.2 && this.currentDpr < maxDpr - 0.01) {
-          nextDpr = Math.min(maxDpr, this.currentDpr + 0.05);
-        }
-        if (Math.abs(nextDpr - this.currentDpr) > 0.02) {
-          this.currentDpr = nextDpr;
-          this.renderer.setPixelRatio(this.currentDpr);
-          this.renderer.setSize(this.viewportWidth, this.viewportHeight, false);
-        }
-        this.dprAdjustCooldown = 1.2;
-      }
-    }
-
-    // 11. Push throttled HUD telemetry (~12Hz mobile / ~15Hz desktop so React stays invisible to frame time)
+    // 11. Push throttled HUD telemetry (~8Hz low-end / ~10Hz mobile / ~12Hz desktop so React never causes GC hitches)
     this.telemetryTimer += dt;
-    const telemetryInterval = this.isMobileDevice ? 0.085 : 0.066;
+    const telemetryInterval = this.isLowEndDevice ? 0.12 : this.isMobileDevice ? 0.095 : 0.08;
     if (this.telemetryTimer >= telemetryInterval) {
       this.telemetryTimer = 0;
       this.emitTelemetry();
@@ -826,9 +900,13 @@ export class RacingEngine {
     const vpHeight = window.visualViewport?.height ?? window.innerHeight;
     const width = Math.max(this.container.clientWidth || vpWidth, 320);
     const height = Math.max(this.container.clientHeight || vpHeight, 240);
-    this.viewportWidth = width;
-    this.viewportHeight = height;
-    const maxDpr = this.isSoftwareGl ? 1 : this.isMobileDevice ? 0.95 : 1.15;
+    const maxDpr = this.isSoftwareGl
+      ? 1
+      : this.isLowEndDevice
+        ? 0.72
+        : this.isMobileDevice
+          ? 0.85
+          : 1.0;
     this.currentDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.cameraSystem.resize(width / height);
     this.renderer.setPixelRatio(this.currentDpr);
@@ -866,6 +944,8 @@ export class RacingEngine {
       this.handleContextRestored,
     );
 
+    this.overlayGeo.dispose();
+    this.overlayMat.dispose();
     this.input.dispose();
     this.audio.dispose();
     this.particles.dispose();

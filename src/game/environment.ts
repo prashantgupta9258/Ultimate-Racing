@@ -3,12 +3,13 @@ import type { RaceTrack } from './track';
 import type { GamePhase } from './types';
 import {
   createBannerTexture,
-  createCloudPuffTexture,
+  createBarkTextures,
+  createCloudNoiseTexture,
   createConcreteNormalTexture,
   createGrandstandTexture,
   createGrassTexture,
   createPitBuildingTexture,
-  createSkyDomeTexture,
+  createRockBumpTexture,
   createWaterNormalTexture,
 } from './textures';
 
@@ -29,6 +30,7 @@ export class RacingEnvironment {
   private readonly track: RaceTrack;
   private readonly isSoftwareGl: boolean;
   private readonly isMobileDevice: boolean;
+  private readonly isLowEndDevice: boolean;
   private readonly disposableGeometries: THREE.BufferGeometry[] = [];
   private readonly disposableMaterials: THREE.Material[] = [];
   private readonly disposableTextures: THREE.Texture[] = [];
@@ -40,24 +42,23 @@ export class RacingEnvironment {
     maxAnisotropy: number,
     isSoftwareGl = false,
     isMobileDevice = false,
+    isLowEndDevice = false,
   ) {
     this.track = track;
     this.isSoftwareGl = isSoftwareGl;
     this.isMobileDevice = isMobileDevice;
+    this.isLowEndDevice = isLowEndDevice;
     this.group.name = 'RacingEnvironmentGroup';
 
     this.buildSkyDome();
-    this.buildCloudCanopy();
     this.buildTerrainAndLake(maxAnisotropy);
     this.buildDistantAlpinePeaks();
     this.buildCircuitBuildings(maxAnisotropy);
     this.buildFloodlightTowers();
     this.buildTracksideBillboards(maxAnisotropy);
-    this.buildInstancedForestAndRocks();
+    this.buildInstancedForestAndRocks(maxAnisotropy);
     this.buildMeadowFloraAndFlags();
-    if (!this.isMobileDevice) {
-      this.buildVolumetricMist();
-    }
+    this.buildVolumetricMist();
 
     // Freeze all static scenery matrices once so Three.js skips traversal overhead at 150+ FPS
     this.group.updateMatrixWorld(true);
@@ -113,68 +114,140 @@ export class RacingEnvironment {
     return (hillBase + mountainRim) * blend;
   }
 
+  /**
+   * Real procedural night-twilight sky dome with twinkling starfield, crisp moon + lunar corona,
+   * and volumetric raymarched clouds catching silver-blue moonlight (single draw call, depth-tested).
+   */
   private buildSkyDome(): void {
-    const skyTex = createSkyDomeTexture();
-    const skyGeo = new THREE.SphereGeometry(3400, 28, 18);
-    const skyMat = new THREE.MeshBasicMaterial({
-      map: skyTex,
+    const uTime = { value: 0 };
+    this.animatedUniforms.push(uTime);
+
+    const cloudNoiseTex = createCloudNoiseTexture();
+    this.disposableTextures.push(cloudNoiseTex);
+
+    const cloudSteps =
+      this.isSoftwareGl || this.isLowEndDevice ? 3 : this.isMobileDevice ? 4 : 5;
+    const skyGeo = new THREE.SphereGeometry(3400, 24, 14);
+    const skyMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime,
+        uMoonDir: { value: new THREE.Vector3(-0.46, 0.34, -0.82).normalize() },
+        uCloudNoise: { value: cloudNoiseTex },
+      },
+      defines: {
+        CLOUD_STEPS: cloudSteps,
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorldDir;
+        void main() {
+          vWorldDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform vec3 uMoonDir;
+        uniform sampler2D uCloudNoise;
+        varying vec3 vWorldDir;
+
+        float sampleCloudTex(vec3 p, vec2 windUv) {
+          vec2 uv1 = p.xz * 0.21 + windUv + vec2(p.y * 0.13, -p.y * 0.09);
+          vec2 uv2 = p.xz * 0.49 - windUv * 1.35 + vec2(-p.y * 0.17, p.y * 0.11);
+          float macro = texture2D(uCloudNoise, uv1).r;
+          float billow = texture2D(uCloudNoise, uv2).g;
+          float density = macro * 0.68 + billow * 0.32;
+          return smoothstep(0.49, 0.77, density);
+        }
+
+        void main() {
+          vec3 dir = normalize(vWorldDir);
+          float elev = max(dir.y, 0.0);
+
+          // Rich twilight-to-moonlit alpine sky gradient (horizon matched to scene.fog #1a2c48)
+          vec3 zenithCol = vec3(0.025, 0.055, 0.145);
+          vec3 midCol = vec3(0.068, 0.135, 0.275);
+          vec3 horizonCol = vec3(0.115, 0.195, 0.335);
+          vec3 groundCol = vec3(0.055, 0.085, 0.135);
+
+          vec3 sky = mix(horizonCol, midCol, smoothstep(0.0, 0.28, elev));
+          sky = mix(sky, zenithCol, smoothstep(0.24, 0.85, elev));
+          if (dir.y < 0.0) {
+            sky = mix(horizonCol, groundCol, smoothstep(0.0, -0.18, dir.y));
+          }
+
+          // Fast crisp upper-sky starfield (single 2D hash, zero 3D loops)
+          if (dir.y > 0.06) {
+            vec2 starUv = (dir.xz / (dir.y + 0.38)) * 96.0;
+            vec2 starCell = floor(starUv);
+            float starHash = fract(sin(dot(starCell, vec2(127.1, 311.7))) * 43758.5453);
+            if (starHash > 0.986) {
+              float twinkle = 0.65 + 0.35 * sin(uTime * 2.2 + starHash * 95.0);
+              float starVis = smoothstep(0.06, 0.35, dir.y) * (starHash - 0.986) * 70.0;
+              sky += vec3(0.78, 0.86, 1.0) * starVis * twinkle;
+            }
+          }
+
+          // Glowing silver Full Moon disc & atmospheric lunar corona
+          float moonDot = max(dot(dir, uMoonDir), 0.0);
+          float moonDotSq = moonDot * moonDot;
+          float moonPow4 = moonDotSq * moonDotSq;
+          float moonPow12 = moonPow4 * moonPow4 * moonPow4;
+          float corona = moonPow12 * 0.22 + pow(moonDot, 64.0) * 0.52;
+          float moonDisc = smoothstep(0.9982, 0.9989, moonDot);
+          sky += vec3(0.42, 0.60, 0.92) * corona;
+          sky += vec3(1.18, 1.24, 1.32) * moonDisc;
+
+          // Hardware-filtered volumetric raymarched clouds catching silver-blue moonlight
+          if (dir.y > 0.02) {
+            float rayMin = 1.15 / max(dir.y, 0.06);
+            float rayMax = 2.02 / max(dir.y, 0.06);
+            float stepLen = (rayMax - rayMin) / float(CLOUD_STEPS);
+            vec2 windUv = vec2(uTime * 0.008, uTime * 0.0036);
+            float phase = 0.38 + 0.92 * (moonPow4 * moonDot * moonDot);
+
+            vec3 cloudAccum = vec3(0.0);
+            float transmittance = 1.0;
+
+            for (int i = 0; i < CLOUD_STEPS; i++) {
+              float t = rayMin + (float(i) + 0.5) * stepLen;
+              vec3 pos = dir * t;
+              float dens = sampleCloudTex(pos, windUv);
+              if (dens > 0.03) {
+                // Single directional offset lookup toward the moon for self-shadowing & bright silver rims
+                float sunDens = texture2D(
+                  uCloudNoise,
+                  (pos.xz + uMoonDir.xz * 0.22) * 0.21 + windUv + vec2(pos.y * 0.13, -pos.y * 0.09)
+                ).r;
+                float lightEnergy = exp(-smoothstep(0.45, 0.8, sunDens) * 1.9);
+                vec3 shadowBase = vec3(0.08, 0.13, 0.24);
+                vec3 moonLit = vec3(0.78, 0.88, 1.05) * (0.45 + lightEnergy * phase);
+                vec3 sampleCol = mix(shadowBase, moonLit, clamp(lightEnergy * 0.88 + 0.15, 0.0, 1.0));
+
+                float alpha = 1.0 - exp(-dens * 0.52);
+                cloudAccum += transmittance * sampleCol * alpha;
+                transmittance *= (1.0 - alpha);
+                if (transmittance < 0.05) break;
+              }
+            }
+
+            float horizonFade = smoothstep(0.02, 0.14, dir.y);
+            sky = mix(sky, cloudAccum + sky * transmittance, horizonFade);
+          }
+
+          gl_FragColor = vec4(sky, 1.0);
+        }
+      `,
       side: THREE.BackSide,
       fog: false,
       depthWrite: false,
+      depthTest: true,
     });
     const skyMesh = new THREE.Mesh(skyGeo, skyMat);
     skyMesh.position.set(360, -80, 215);
     this.group.add(skyMesh);
 
-    this.disposableTextures.push(skyTex);
     this.disposableGeometries.push(skyGeo);
     this.disposableMaterials.push(skyMat);
-  }
-
-  /**
-   * Lightweight high-altitude cloud canopy rendered in a single InstancedMesh draw call.
-   */
-  private buildCloudCanopy(): void {
-    const cloudTex = createCloudPuffTexture();
-    const cloudGeo = new THREE.PlaneGeometry(1, 1);
-    cloudGeo.rotateX(Math.PI / 2);
-    const cloudMat = new THREE.MeshBasicMaterial({
-      map: cloudTex,
-      transparent: true,
-      opacity: 0.72,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      fog: false,
-    });
-
-    const count = 28;
-    const cloudInst = new THREE.InstancedMesh(cloudGeo, cloudMat, count);
-    const rand = createRng(51923);
-    const dummy = new THREE.Object3D();
-
-    for (let i = 0; i < count; i++) {
-      const angle = (i / count) * Math.PI * 2 + (rand() - 0.5) * 0.25;
-      const dist = 420 + rand() * 1450;
-      const cx = 360 + Math.cos(angle) * dist;
-      const cz = 215 + Math.sin(angle) * dist;
-      const cy = 295 + rand() * 115;
-      const scaleW = 260 + rand() * 340;
-      const scaleL = 170 + rand() * 240;
-
-      dummy.position.set(cx, cy, cz);
-      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-      dummy.scale.set(scaleW, 1, scaleL);
-      dummy.updateMatrix();
-      cloudInst.setMatrixAt(i, dummy.matrix);
-    }
-
-    cloudInst.instanceMatrix.needsUpdate = true;
-    cloudInst.computeBoundingSphere();
-    this.group.add(cloudInst);
-
-    this.disposableTextures.push(cloudTex);
-    this.disposableGeometries.push(cloudGeo);
-    this.disposableMaterials.push(cloudMat);
   }
 
   private buildTerrainAndLake(maxAnisotropy: number): void {
@@ -184,9 +257,9 @@ export class RacingEnvironment {
     this.waterNormalTex = waterNormalTex;
     this.disposableTextures.push(grassTex, waterNormalTex);
 
-    // Wide 3800m x 3800m displaced alpine valley (96x96 grid -> 39.6m cell, 128m flat corridor -> zero road clipping)
+    // Wide 3800m x 3800m displaced alpine valley (64x64 grid -> 2.25x fewer triangles, 128m flat corridor -> zero road clipping)
     const size = 3800;
-    const segments = 96;
+    const segments = 64;
     const terrainGeo = new THREE.PlaneGeometry(size, size, segments, segments);
     terrainGeo.rotateX(-Math.PI / 2);
 
@@ -276,16 +349,16 @@ export class RacingEnvironment {
     this.disposableGeometries.push(terrainGeo);
     this.disposableMaterials.push(terrainMat);
 
-    // Scenic deep alpine teal-blue valley lake with animated ripple normal PBR (non-reflective)
+    // Scenic deep alpine sapphire-teal valley lake with animated ripple normal PBR (non-reflective)
     const lakeGeo = new THREE.CircleGeometry(210, 32);
     lakeGeo.rotateX(-Math.PI / 2);
     lakeGeo.scale(0.9, 1, 1.0);
     const lakeMat = new THREE.MeshStandardMaterial({
-      color: 0x0d5987,
-      normalMap: waterNormalTex,
-      normalScale: new THREE.Vector2(0.8, 0.8),
-      roughness: 0.58,
-      metalness: 0.04,
+      color: 0x0a395c,
+      normalMap: this.isLowEndDevice ? null : waterNormalTex,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughness: 0.48,
+      metalness: 0.08,
       envMapIntensity: 0,
     });
     const lakeMesh = new THREE.Mesh(lakeGeo, lakeMat);
@@ -490,7 +563,7 @@ export class RacingEnvironment {
 
     const concreteMat = new THREE.MeshStandardMaterial({
       color: 0xdbe2ea,
-      normalMap: concreteNormal,
+      normalMap: this.isLowEndDevice ? null : concreteNormal,
       normalScale: new THREE.Vector2(0.55, 0.55),
       roughness: 0.82,
       metalness: 0.05,
@@ -896,11 +969,14 @@ export class RacingEnvironment {
   }
 
   /**
-   * High-performance InstancedMesh alpine forest & granite boulders distributed cleanly
-   * along the 10X circuit corridor and hillsides (zero shadow-cast cost for 120 FPS).
+   * GPU-instanced lush alpine forest (4-part sculpted conifers with ridged bark normal maps,
+   * multi-crown deciduous accents, understory shrubs, and surface-bumped craggy boulders).
    */
-  private buildInstancedForestAndRocks(): void {
+  private buildInstancedForestAndRocks(maxAnisotropy: number): void {
     const rand = createRng(77721);
+    const barkTex = createBarkTextures(maxAnisotropy);
+    const rockBumpTex = createRockBumpTexture(maxAnisotropy);
+    this.disposableTextures.push(barkTex.map, barkTex.normalMap, rockBumpTex);
 
     interface TreePlacement {
       x: number;
@@ -912,109 +988,162 @@ export class RacingEnvironment {
 
     const pines: TreePlacement[] = [];
     const accents: TreePlacement[] = [];
+    const bushes: TreePlacement[] = [];
     const rocks: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; rotY: number }> = [];
 
-    // Place lush sunlit trackside groves strictly outside the barrier corridor (dTrack >= 64m)
+    const totalTreeCap = this.isLowEndDevice ? 440 : this.isMobileDevice ? 620 : 820;
+    const bushCap = this.isLowEndDevice ? 80 : this.isMobileDevice ? 120 : 200;
+
+    // Grow dense GPU-instanced forest strictly outside the barrier corridor (dTrack >= 62m)
     const samples = this.track.samples;
-    for (let i = 0; i < samples.length && pines.length + accents.length < 460; i += 2) {
-      const s = samples[i];
-      for (const side of [-1, 1] as const) {
-        if (rand() > 0.56) continue;
-        const distFromCenter = 66 + rand() * 270;
-        const tx = s.point.x + s.right.x * side * distFromCenter + (rand() - 0.5) * 38;
-        const tz = s.point.z + s.right.z * side * distFromCenter + (rand() - 0.5) * 38;
+    for (let pass = 0; pass < 2 && pines.length + accents.length < totalTreeCap; pass++) {
+      for (let i = 0; i < samples.length && pines.length + accents.length < totalTreeCap; i++) {
+        const s = samples[i];
+        for (const side of [-1, 1] as const) {
+          if (rand() > (pass === 0 ? 0.62 : 0.48)) continue;
+          const distFromCenter = 64 + rand() * 340;
+          const tx = s.point.x + s.right.x * side * distFromCenter + (rand() - 0.5) * 44;
+          const tz = s.point.z + s.right.z * side * distFromCenter + (rand() - 0.5) * 44;
 
-        // Keep track corridor & main straight pit/grandstand plaza strictly clear
-        if (tx > -128 && tx < 128 && tz > -350 && tz < 330) continue;
-        const dTrack = this.track.getDistanceToCenterline(tx, tz);
-        if (dTrack < 64) continue;
+          // Keep track corridor & main straight pit/grandstand plaza strictly clear
+          if (tx > -128 && tx < 128 && tz > -350 && tz < 330) continue;
+          const dTrack = this.track.getDistanceToCenterline(tx, tz);
+          if (dTrack < 62) continue;
 
-        const y = this.groundHeightAt(tx, tz);
-        if (y < -0.5) continue;
+          const y = this.groundHeightAt(tx, tz);
+          if (y < -0.5) continue;
 
-        const scale = 1.45 + rand() * 1.35;
-        const rotY = rand() * Math.PI * 2;
-        const isAccent = dTrack < 160 && rand() < 0.24;
-        if (isAccent) {
-          accents.push({ x: tx, y, z: tz, scale, rotY });
-        } else {
-          pines.push({ x: tx, y, z: tz, scale, rotY });
+          const scale = 1.42 + rand() * 1.48;
+          const rotY = rand() * Math.PI * 2;
+          const isAccent = dTrack < 185 && rand() < 0.22;
+          if (isAccent) {
+            accents.push({ x: tx, y, z: tz, scale, rotY });
+          } else {
+            pines.push({ x: tx, y, z: tz, scale, rotY });
+          }
+
+          if (bushes.length < bushCap && dTrack < 165 && rand() < 0.35) {
+            bushes.push({
+              x: tx + (rand() - 0.5) * 6,
+              y: this.groundHeightAt(tx, tz),
+              z: tz + (rand() - 0.5) * 6,
+              scale: 0.75 + rand() * 0.9,
+              rotY: rand() * Math.PI * 2,
+            });
+          }
         }
       }
     }
 
-    // Pine Trees (Composite 3-part InstancedMesh with varied spruce/fir/cypress proportions)
-    const trunkGeo = new THREE.CylinderGeometry(0.32, 0.48, 3.4, 6);
-    trunkGeo.translate(0, 1.7, 0);
-    const pineLowerGeo = new THREE.ConeGeometry(2.8, 5.6, 6);
-    pineLowerGeo.translate(0, 4.9, 0);
-    const pineUpperGeo = new THREE.ConeGeometry(2.0, 4.6, 6);
-    pineUpperGeo.translate(0, 7.9, 0);
+    // Pine Trees (2 draw calls total: ridged bark trunk + single baked 3-tier conifer crown with vertex color depth)
+    const trunkGeo = new THREE.CylinderGeometry(0.24, 0.5, 3.8, 6);
+    trunkGeo.translate(0, 1.9, 0);
+
+    const buildMergedPineCrown = (): THREE.BufferGeometry => {
+      const tiers = [
+        { r: 3.05, h: 4.9, y: 4.4, rot: 0, shade: 0.82 },
+        { r: 2.35, h: 4.5, y: 7.0, rot: 0.45, shade: 0.96 },
+        { r: 1.55, h: 4.0, y: 9.6, rot: 0.9, shade: 1.12 },
+      ].map((t) => {
+        const g = new THREE.ConeGeometry(t.r, t.h, 6);
+        if (t.rot) g.rotateY(t.rot);
+        g.translate(0, t.y, 0);
+        const nonIdx = g.toNonIndexed();
+        g.dispose();
+        return { geo: nonIdx, shade: t.shade };
+      });
+
+      let totalVerts = 0;
+      for (const t of tiers) totalVerts += t.geo.attributes.position.count;
+      const positions = new Float32Array(totalVerts * 3);
+      const normals = new Float32Array(totalVerts * 3);
+      const colors = new Float32Array(totalVerts * 3);
+
+      let offset = 0;
+      for (const t of tiers) {
+        const pArr = t.geo.attributes.position.array as Float32Array;
+        const nArr = t.geo.attributes.normal.array as Float32Array;
+        const count = t.geo.attributes.position.count;
+        positions.set(pArr, offset * 3);
+        normals.set(nArr, offset * 3);
+        for (let v = 0; v < count; v++) {
+          const ci = (offset + v) * 3;
+          colors[ci] = t.shade;
+          colors[ci + 1] = t.shade;
+          colors[ci + 2] = t.shade;
+        }
+        offset += count;
+        t.geo.dispose();
+      }
+
+      const merged = new THREE.BufferGeometry();
+      merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+      merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      return merged;
+    };
+    const pineCrownGeo = buildMergedPineCrown();
 
     const trunkMat = new THREE.MeshStandardMaterial({
-      color: 0x5c3d28,
+      map: barkTex.map,
+      normalMap: this.isLowEndDevice ? null : barkTex.normalMap,
+      normalScale: new THREE.Vector2(1.1, 1.1),
       roughness: 0.92,
       metalness: 0.02,
     });
     const pineMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
+      vertexColors: true,
       roughness: 0.84,
       metalness: 0.02,
     });
-    this.disposableGeometries.push(trunkGeo, pineLowerGeo, pineUpperGeo);
+    this.disposableGeometries.push(trunkGeo, pineCrownGeo);
     this.disposableMaterials.push(trunkMat, pineMat);
 
     const pineTrunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, pines.length);
-    const pineLowerInst = new THREE.InstancedMesh(pineLowerGeo, pineMat, pines.length);
-    const pineUpperInst = new THREE.InstancedMesh(pineUpperGeo, pineMat, pines.length);
+    const pineCrownInst = new THREE.InstancedMesh(pineCrownGeo, pineMat, pines.length);
 
     const dummy = new THREE.Object3D();
     const tint = new THREE.Color();
 
     for (let i = 0; i < pines.length; i++) {
       const p = pines[i];
-      const tallFactor = 0.88 + rand() * 0.46;
-      const widthFactor = 0.82 + rand() * 0.34;
-      dummy.position.set(p.x, p.y - 0.2, p.z);
-      dummy.rotation.set(0, p.rotY, 0);
+      const tallFactor = 0.85 + rand() * 0.5;
+      const widthFactor = 0.8 + rand() * 0.38;
+      dummy.position.set(p.x, p.y - 0.25, p.z);
+      dummy.rotation.set((rand() - 0.5) * 0.05, p.rotY, (rand() - 0.5) * 0.05);
       dummy.scale.set(p.scale * widthFactor, p.scale * tallFactor, p.scale * widthFactor);
       dummy.updateMatrix();
 
       pineTrunkInst.setMatrixAt(i, dummy.matrix);
-      pineLowerInst.setMatrixAt(i, dummy.matrix);
-      pineUpperInst.setMatrixAt(i, dummy.matrix);
+      pineCrownInst.setMatrixAt(i, dummy.matrix);
 
       // Natural spruce, alpine fir, and deep cypress conifer hue variation
       const species = rand();
       if (species < 0.4) {
-        tint.setHSL(0.31 + (rand() - 0.5) * 0.04, 0.42 + rand() * 0.14, 0.22 + rand() * 0.09);
+        tint.setHSL(0.31 + (rand() - 0.5) * 0.04, 0.44 + rand() * 0.14, 0.24 + rand() * 0.09);
       } else if (species < 0.78) {
-        tint.setHSL(0.36 + (rand() - 0.5) * 0.04, 0.34 + rand() * 0.14, 0.25 + rand() * 0.1);
+        tint.setHSL(0.36 + (rand() - 0.5) * 0.04, 0.36 + rand() * 0.14, 0.27 + rand() * 0.1);
       } else {
-        tint.setHSL(0.26 + (rand() - 0.5) * 0.04, 0.46 + rand() * 0.12, 0.27 + rand() * 0.1);
+        tint.setHSL(0.26 + (rand() - 0.5) * 0.04, 0.46 + rand() * 0.12, 0.29 + rand() * 0.1);
       }
-      pineLowerInst.setColorAt(i, tint);
-      tint.offsetHSL(0, 0.02, 0.05);
-      pineUpperInst.setColorAt(i, tint);
+      pineCrownInst.setColorAt(i, tint);
     }
 
     pineTrunkInst.instanceMatrix.needsUpdate = true;
-    pineLowerInst.instanceMatrix.needsUpdate = true;
-    pineUpperInst.instanceMatrix.needsUpdate = true;
-    if (pineLowerInst.instanceColor) pineLowerInst.instanceColor.needsUpdate = true;
-    if (pineUpperInst.instanceColor) pineUpperInst.instanceColor.needsUpdate = true;
+    pineCrownInst.instanceMatrix.needsUpdate = true;
+    if (pineCrownInst.instanceColor) pineCrownInst.instanceColor.needsUpdate = true;
     pineTrunkInst.computeBoundingSphere();
-    pineLowerInst.computeBoundingSphere();
-    pineUpperInst.computeBoundingSphere();
+    pineCrownInst.computeBoundingSphere();
 
-    this.group.add(pineTrunkInst, pineLowerInst, pineUpperInst);
+    this.group.add(pineTrunkInst, pineCrownInst);
 
-    // Ornamental Deciduous Accent Trees
+    // Ornamental Deciduous Accent Trees (3-part sculpted crowns)
     if (accents.length > 0) {
-      const decCrownMainGeo = new THREE.DodecahedronGeometry(2.5, 0);
-      decCrownMainGeo.translate(0, 5.4, 0);
-      const decCrownSideGeo = new THREE.DodecahedronGeometry(1.75, 0);
-      decCrownSideGeo.translate(1.2, 4.4, 0.6);
+      const decCrownMainGeo = new THREE.DodecahedronGeometry(2.55, 0);
+      decCrownMainGeo.translate(0, 5.5, 0);
+      const decCrownSideGeo = new THREE.DodecahedronGeometry(1.8, 0);
+      decCrownSideGeo.translate(1.25, 4.5, 0.65);
 
       const decMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
@@ -1037,9 +1166,9 @@ export class RacingEnvironment {
 
       for (let i = 0; i < accents.length; i++) {
         const p = accents[i];
-        dummy.position.set(p.x, p.y - 0.2, p.z);
+        dummy.position.set(p.x, p.y - 0.25, p.z);
         dummy.rotation.set(0, p.rotY, 0);
-        dummy.scale.setScalar(p.scale * 0.95);
+        dummy.scale.setScalar(p.scale * 0.96);
         dummy.updateMatrix();
 
         accTrunkInst.setMatrixAt(i, dummy.matrix);
@@ -1065,32 +1194,75 @@ export class RacingEnvironment {
       this.group.add(accTrunkInst, accMainInst, accSideInst);
     }
 
-    // Hillside Granite Boulders placed strictly outside 92m track clearance
-    for (let i = 0; i < samples.length && rocks.length < 120; i += 14) {
+    // Forest Understory Shrubs
+    if (bushes.length > 0) {
+      const bushGeo = new THREE.DodecahedronGeometry(1.35, 0);
+      bushGeo.scale(1.25, 0.72, 1.15);
+      bushGeo.translate(0, 0.55, 0);
+      const bushMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.9,
+        metalness: 0.02,
+      });
+      this.disposableGeometries.push(bushGeo);
+      this.disposableMaterials.push(bushMat);
+
+      const bushInst = new THREE.InstancedMesh(bushGeo, bushMat, bushes.length);
+      for (let i = 0; i < bushes.length; i++) {
+        const b = bushes[i];
+        dummy.position.set(b.x, b.y - 0.1, b.z);
+        dummy.rotation.set(0, b.rotY, 0);
+        dummy.scale.setScalar(b.scale);
+        dummy.updateMatrix();
+        bushInst.setMatrixAt(i, dummy.matrix);
+        tint.setHSL(0.28 + rand() * 0.08, 0.44, 0.24 + rand() * 0.12);
+        bushInst.setColorAt(i, tint);
+      }
+      bushInst.instanceMatrix.needsUpdate = true;
+      if (bushInst.instanceColor) bushInst.instanceColor.needsUpdate = true;
+      bushInst.computeBoundingSphere();
+      this.group.add(bushInst);
+    }
+
+    // Hillside Granite Boulders with displaced craggy geometry & rock bump texture (strictly outside 92m clearance)
+    const rockCap = this.isLowEndDevice ? 64 : this.isMobileDevice ? 100 : 130;
+    for (let i = 0; i < samples.length && rocks.length < rockCap; i += 10) {
       const s = samples[i];
       const side = rand() > 0.5 ? 1 : -1;
-      const distOff = 98 + rand() * 250;
+      const distOff = 96 + rand() * 260;
       const rx = s.point.x + s.right.x * side * distOff;
       const rz = s.point.z + s.right.z * side * distOff;
       if (this.track.getDistanceToCenterline(rx, rz) < 92) continue;
       const ry = this.groundHeightAt(rx, rz);
-      if (ry < 1.5) continue;
+      if (ry < 1.2) continue;
 
       rocks.push({
         x: rx,
         y: ry,
         z: rz,
-        sx: 3.5 + rand() * 7.5,
-        sy: 2.4 + rand() * 4.8,
-        sz: 3.5 + rand() * 7.2,
+        sx: 3.5 + rand() * 7.8,
+        sy: 2.4 + rand() * 5.0,
+        sz: 3.5 + rand() * 7.4,
         rotY: rand() * Math.PI * 2,
       });
     }
 
     if (rocks.length > 0) {
       const rockGeo = new THREE.DodecahedronGeometry(1.0, 0);
+      const rPos = rockGeo.attributes.position;
+      for (let vi = 0; vi < rPos.count; vi++) {
+        const vx = rPos.getX(vi);
+        const vy = rPos.getY(vi);
+        const vz = rPos.getZ(vi);
+        const crag = 0.82 + 0.34 * Math.abs(Math.sin(vx * 3.1 + vy * 2.7 + vz * 4.3));
+        rPos.setXYZ(vi, vx * crag, vy * crag, vz * crag);
+      }
+      rockGeo.computeVertexNormals();
+
       const rockMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
+        bumpMap: this.isLowEndDevice ? null : rockBumpTex,
+        bumpScale: 0.35,
         roughness: 0.9,
         metalness: 0.05,
         flatShading: true,
@@ -1107,8 +1279,8 @@ export class RacingEnvironment {
         dummy.updateMatrix();
         rockInst.setMatrixAt(i, dummy.matrix);
 
-        const shade = 0.46 + rand() * 0.18;
-        tint.setRGB(shade, shade * 0.98, shade * 0.95);
+        const shade = 0.48 + rand() * 0.22;
+        tint.setRGB(shade * 0.95, shade * 0.97, shade * 1.03);
         rockInst.setColorAt(i, tint);
       }
 
@@ -1183,7 +1355,7 @@ export class RacingEnvironment {
     };
 
     const tufts: Array<{ x: number; y: number; z: number; s: number; rotY: number }> = [];
-    const tuftCap = this.isMobileDevice ? 220 : 480;
+    const tuftCap = this.isLowEndDevice ? 80 : this.isMobileDevice ? 150 : 320;
     const samples = this.track.samples;
     for (let i = 0; i < samples.length && tufts.length < tuftCap; i += 2) {
       const s = samples[i];
@@ -1307,15 +1479,16 @@ export class RacingEnvironment {
    * - Drifting low-lying alpine lake mist layer
    */
   private buildVolumetricMist(): void {
+    if (this.isLowEndDevice) return;
     const uTime = { value: 0 };
     this.animatedUniforms.push(uTime);
 
-    const mistGeo = new THREE.PlaneGeometry(380, 380);
+    const mistGeo = new THREE.PlaneGeometry(300, 300);
     mistGeo.rotateX(-Math.PI / 2);
     const mistMat = new THREE.ShaderMaterial({
       uniforms: {
         uTime,
-        uColor: { value: new THREE.Color(0xdbeafe) },
+        uColor: { value: new THREE.Color(0x6e90bd) },
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
@@ -1332,9 +1505,8 @@ export class RacingEnvironment {
           vec2 d = vUv - 0.5;
           float radial = smoothstep(0.5, 0.12, length(d));
           float n1 = sin(vUv.x * 8.0 + uTime * 0.18) * cos(vUv.y * 7.0 - uTime * 0.14);
-          float n2 = sin((vUv.x + vUv.y) * 13.0 - uTime * 0.24) * 0.5;
-          float wisps = smoothstep(-0.35, 0.75, n1 + n2);
-          float alpha = radial * wisps * 0.24;
+          float wisps = smoothstep(-0.3, 0.72, n1);
+          float alpha = radial * wisps * 0.22;
           gl_FragColor = vec4(uColor, alpha);
         }
       `,
@@ -1345,10 +1517,8 @@ export class RacingEnvironment {
     this.disposableMaterials.push(mistMat);
 
     const mistLocations: Array<[number, number, number]> = [
-      [430, 1.4, 210],
-      [475, 4.2, 260],
-      [660, 6.5, -140],
-      [-260, 5.5, 760],
+      [430, 1.8, 210],
+      [660, 6.2, -140],
     ];
     for (const [mx, my, mz] of mistLocations) {
       const mist = new THREE.Mesh(mistGeo, mistMat);

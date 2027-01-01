@@ -4,7 +4,9 @@ import type { CarAppearanceOptions, CarDimensions, CarPhysicsState } from './typ
 import {
   createCarbonWeaveTextures,
   createContactShadowTexture,
+  createHeadlightPoolTexture,
   createLicensePlateTexture,
+  createTireBumpTexture,
 } from './textures';
 
 interface WheelAssembly {
@@ -47,6 +49,7 @@ interface SharedCarAssets {
     discGeo: THREE.BufferGeometry;
     caliperGeo: THREE.BufferGeometry;
     shadowGeo: THREE.BufferGeometry;
+    headlightBeamGeo: THREE.BufferGeometry;
     plateGeo: THREE.BufferGeometry;
     boostFlameOuterGeo: THREE.BufferGeometry;
     boostFlameCoreGeo: THREE.BufferGeometry;
@@ -71,12 +74,15 @@ interface SharedCarAssets {
     alloyRimMat: THREE.MeshStandardMaterial;
     tireMat: THREE.MeshStandardMaterial;
     headlightMat: THREE.MeshStandardMaterial;
+    headlightBeamMat: THREE.MeshBasicMaterial;
     shadowMat: THREE.MeshBasicMaterial;
     plateMat: THREE.MeshStandardMaterial;
     boostFlameOuterMat: THREE.MeshBasicMaterial;
     boostFlameCoreMat: THREE.MeshBasicMaterial;
   };
   shadowTex: THREE.CanvasTexture;
+  headlightBeamTex: THREE.CanvasTexture;
+  tireBumpTex: THREE.CanvasTexture;
   plateTex: THREE.CanvasTexture;
   carbonMaps: {
     map: THREE.CanvasTexture;
@@ -209,6 +215,8 @@ function acquireSharedCarAssets(): SharedCarAssets {
   discGeo.rotateZ(Math.PI / 2);
 
   const shadowTex = createContactShadowTexture();
+  const headlightBeamTex = createHeadlightPoolTexture();
+  const tireBumpTex = createTireBumpTexture(4);
   const plateTex = createLicensePlateTexture();
   const carbonMaps = createCarbonWeaveTextures(4);
 
@@ -373,6 +381,7 @@ function acquireSharedCarAssets(): SharedCarAssets {
       discGeo,
       caliperGeo: new THREE.BoxGeometry(0.11, 0.18, 0.12),
       shadowGeo: new THREE.PlaneGeometry(2.85, 5.4),
+      headlightBeamGeo: new THREE.PlaneGeometry(16.0, 28.0),
       plateGeo: new THREE.PlaneGeometry(0.56, 0.14),
       boostFlameOuterGeo,
       boostFlameCoreGeo,
@@ -421,21 +430,33 @@ function acquireSharedCarAssets(): SharedCarAssets {
       }),
       tireMat: new THREE.MeshStandardMaterial({
         color: 0x16181c,
-        roughness: 0.9,
+        bumpMap: tireBumpTex,
+        bumpScale: 0.025,
+        roughness: 0.88,
         metalness: 0.02,
       }),
       headlightMat: new THREE.MeshStandardMaterial({
         color: 0xf0f9ff,
         emissive: 0xdbeafe,
-        emissiveIntensity: 3.2,
+        emissiveIntensity: 3.4,
         toneMapped: false,
         roughness: 0.1,
+      }),
+      headlightBeamMat: new THREE.MeshBasicMaterial({
+        map: headlightBeamTex,
+        transparent: true,
+        opacity: 0.44,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3,
       }),
       shadowMat: new THREE.MeshBasicMaterial({
         map: shadowTex,
         transparent: true,
         depthWrite: false,
-        opacity: 0.62,
+        opacity: 0.68,
       }),
       plateMat: new THREE.MeshStandardMaterial({
         map: plateTex,
@@ -462,6 +483,8 @@ function acquireSharedCarAssets(): SharedCarAssets {
       }),
     },
     shadowTex,
+    headlightBeamTex,
+    tireBumpTex,
     plateTex,
     carbonMaps,
   };
@@ -481,6 +504,8 @@ function releaseSharedCarAssets(): void {
     m.dispose();
   }
   sharedAssets.shadowTex.dispose();
+  sharedAssets.headlightBeamTex.dispose();
+  sharedAssets.tireBumpTex.dispose();
   sharedAssets.plateTex.dispose();
   sharedAssets.carbonMaps.map.dispose();
   sharedAssets.carbonMaps.normalMap.dispose();
@@ -696,6 +721,11 @@ export class PlayerCarModel {
     shadowMesh.rotation.x = -Math.PI / 2;
     shadowMesh.position.y = 0.075;
     this.root.add(shadowMesh);
+
+    const beamMesh = new THREE.Mesh(assets.geometries.headlightBeamGeo, assets.materials.headlightBeamMat);
+    beamMesh.rotation.x = -Math.PI / 2;
+    beamMesh.position.set(0, 0.082, 16.0);
+    this.root.add(beamMesh);
   }
 
   public syncWithPhysics(state: CarPhysicsState): void {

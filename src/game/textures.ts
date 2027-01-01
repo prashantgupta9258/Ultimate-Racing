@@ -1297,3 +1297,254 @@ export function createAlpineHDRITexture(sunDir: THREE.Vector3): THREE.DataTextur
   return hdrTex;
 }
 
+/**
+ * Procedural ridged conifer bark texture + tangent-space normal map for GPU-instanced forest trunks.
+ */
+export function createBarkTextures(maxAnisotropy: number): {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.DataTexture;
+} {
+  const w = 128;
+  const h = 256;
+  const [canvas, ctx] = makeCanvas(w, h);
+  const [heightCanvas, heightCtx] = makeCanvas(w, h);
+
+  ctx.fillStyle = '#4a3222';
+  ctx.fillRect(0, 0, w, h);
+  heightCtx.fillStyle = '#808080';
+  heightCtx.fillRect(0, 0, w, h);
+
+  let seed = 6173;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  for (let i = 0; i < 420; i++) {
+    const x = rand() * w;
+    const y = rand() * h;
+    const rw = 2 + rand() * 5;
+    const rh = 18 + rand() * 44;
+    const dark = rand() > 0.45;
+    ctx.fillStyle = dark ? 'rgba(28, 17, 10, 0.45)' : 'rgba(105, 76, 52, 0.32)';
+    ctx.fillRect(x, y, rw, rh);
+
+    const hv = dark ? 64 : 186;
+    heightCtx.fillStyle = `rgba(${hv},${hv},${hv},0.55)`;
+    heightCtx.fillRect(x, y, rw, rh);
+  }
+
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(2, 2);
+  map.anisotropy = maxAnisotropy;
+
+  const normalMap = heightCanvasToNormalTexture(
+    heightCanvas,
+    2.1,
+    THREE.RepeatWrapping,
+    THREE.RepeatWrapping,
+    maxAnisotropy,
+  );
+  normalMap.repeat.set(2, 2);
+  return { map, normalMap };
+}
+
+/**
+ * Procedural craggy granite rock surface bump map for alpine boulders and cliff outcrops.
+ */
+export function createRockBumpTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const [canvas, ctx] = makeCanvas(size, size);
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, size, size);
+
+  let seed = 9511;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  for (let i = 0; i < 420; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 6 + rand() * 24;
+    const shade = 70 + Math.floor(rand() * 120);
+    ctx.fillStyle = `rgba(${shade},${shade},${shade},0.28)`;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let i = 0; i < 3200; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const shade = 55 + Math.floor(rand() * 145);
+    ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+/**
+ * Procedural racing slick & tire sidewall micro-bump texture.
+ */
+export function createTireBumpTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(128, 128);
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 128, 128);
+
+  // Circumferential tread grooves
+  ctx.fillStyle = '#383838';
+  ctx.fillRect(28, 0, 8, 128);
+  ctx.fillRect(92, 0, 8, 128);
+  ctx.fillStyle = '#525252';
+  for (let y = 0; y < 128; y += 16) {
+    ctx.fillRect(10, y, 16, 4);
+    ctx.fillRect(102, y + 8, 16, 4);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 3);
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+/**
+ * Soft dual-beam forward headlight projection cone texture for illuminating dark moonlit asphalt.
+ */
+export function createHeadlightPoolTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  ctx.clearRect(0, 0, 256, 256);
+
+  const drawBeam = (cx: number) => {
+    const grad = ctx.createRadialGradient(cx, 232, 4, cx, 118, 138);
+    grad.addColorStop(0.0, 'rgba(240, 248, 255, 0.78)');
+    grad.addColorStop(0.35, 'rgba(219, 236, 255, 0.42)');
+    grad.addColorStop(0.75, 'rgba(186, 218, 255, 0.14)');
+    grad.addColorStop(1.0, 'rgba(186, 218, 255, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(cx - 12, 244);
+    ctx.lineTo(cx - 82, 10);
+    ctx.lineTo(cx + 82, 10);
+    ctx.lineTo(cx + 12, 244);
+    ctx.closePath();
+    ctx.fill();
+  };
+
+  drawBeam(86);
+  drawBeam(170);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Tapered translucent motion-blur streak texture that races along the asphalt at high speeds.
+ */
+export function createRoadStreakTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(64, 256);
+  ctx.clearRect(0, 0, 64, 256);
+
+  const vGrad = ctx.createLinearGradient(0, 0, 0, 256);
+  vGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0)');
+  vGrad.addColorStop(0.28, 'rgba(220, 238, 255, 0.55)');
+  vGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0.92)');
+  vGrad.addColorStop(0.85, 'rgba(200, 225, 255, 0.4)');
+  vGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+
+  const hGrad = ctx.createLinearGradient(0, 0, 64, 0);
+  hGrad.addColorStop(0.0, 'rgba(255,255,255,0)');
+  hGrad.addColorStop(0.5, 'rgba(255,255,255,1)');
+  hGrad.addColorStop(1.0, 'rgba(255,255,255,0)');
+
+  ctx.fillStyle = vGrad;
+  ctx.fillRect(18, 0, 28, 256);
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.fillStyle = hGrad;
+  ctx.fillRect(0, 0, 64, 256);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Generates a lightweight 128x128 seamless tileable multi-octave noise DataTexture
+ * (R = macro cloud lobes, G = medium billows, B = fine wisps) for fast hardware-filtered cloud raymarching.
+ */
+export function createCloudNoiseTexture(): THREE.DataTexture {
+  const size = 128;
+  const data = new Uint8Array(size * size * 4);
+
+  const hash2 = (ix: number, iy: number, seed: number): number => {
+    const x = ((ix % size) + size) % size;
+    const y = ((iy % size) + size) % size;
+    let n = (x * 374761393 + y * 668265263 + seed * 1442695041) | 0;
+    n = (n ^ (n >>> 13)) * 1274126177;
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  };
+
+  const smoothTileNoise = (u: number, v: number, freq: number, seed: number): number => {
+    const fx = u * freq;
+    const fy = v * freq;
+    const x0 = Math.floor(fx);
+    const y0 = Math.floor(fy);
+    const tx = fx - x0;
+    const ty = fy - y0;
+    const sx = tx * tx * (3 - 2 * tx);
+    const sy = ty * ty * (3 - 2 * ty);
+
+    const wrap = (k: number) => ((k % freq) + freq) % freq;
+    const n00 = hash2(wrap(x0), wrap(y0), seed);
+    const n10 = hash2(wrap(x0 + 1), wrap(y0), seed);
+    const n01 = hash2(wrap(x0), wrap(y0 + 1), seed);
+    const n11 = hash2(wrap(x0 + 1), wrap(y0 + 1), seed);
+
+    const nx0 = n00 + (n10 - n00) * sx;
+    const nx1 = n01 + (n11 - n01) * sx;
+    return nx0 + (nx1 - nx0) * sy;
+  };
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const macro =
+        smoothTileNoise(u, v, 4, 11) * 0.65 +
+        smoothTileNoise(u, v, 8, 23) * 0.35;
+      const detail =
+        smoothTileNoise(u, v, 12, 37) * 0.6 +
+        smoothTileNoise(u, v, 24, 53) * 0.4;
+      const wisp = smoothTileNoise(u, v, 32, 71);
+
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round(macro * 255);
+      data[idx + 1] = Math.round(detail * 255);
+      data[idx + 2] = Math.round(wisp * 255);
+      data[idx + 3] = 255;
+    }
+  }
+
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+
